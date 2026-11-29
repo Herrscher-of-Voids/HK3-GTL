@@ -1,6 +1,7 @@
 """Build lossless HK3P v2 resources; count every default cell except the controller."""
 from __future__ import annotations
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 import gzip
 import hashlib
 import importlib.util
@@ -212,7 +213,11 @@ def build(key):
 
 if __name__=='__main__':
     keys=sys.argv[1:] or sorted(p.stem for p in (RES/'approved_architecture').glob('*.json'))
-    records=[build(k) for k in keys]
+    order = sorted(keys, key=lambda key: (RES/'approved_architecture'/(key+'.json')).stat().st_size,
+                   reverse=True)
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        pending = {key: pool.submit(build, key) for key in order}
+        records = [pending[key].result() for key in keys]
     for path in sorted((RES / 'structures/compact').glob('*.bin.gz')):
         if path.name.removesuffix('.bin.gz') not in keys:
             index_existing(path)

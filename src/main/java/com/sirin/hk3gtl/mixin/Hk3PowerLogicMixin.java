@@ -13,6 +13,7 @@ import com.sirin.hk3gtl.common.research.Hk3RecipeAccess;
 import com.sirin.hk3gtl.common.research.Hk3RecipeEnvironment;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import org.gtlcore.gtlcore.api.recipe.RecipeRunnerHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -126,7 +127,8 @@ public abstract class Hk3PowerLogicMixin implements Hk3PowerWork {
     private void hk3gtl$fixedInput(GTRecipe recipe, IO io, CallbackInfoReturnable<Boolean> callback) {
         if (!Hk3RecipePower.marked(recipe)) return;
         RecipeLogic logic = (RecipeLogic) (Object) this;
-        callback.setReturnValue(recipe.handleRecipeIO(io, logic.machine, logic.getChanceCaches()));
+        callback.setReturnValue(io == IO.IN ? RecipeRunnerHelper.handleRecipeInput(logic.machine, recipe)
+                : io == IO.OUT && RecipeRunnerHelper.handleRecipeOutput(logic.machine, recipe));
     }
 
     @Inject(method = "handleTickRecipe", at = @At("HEAD"), cancellable = true, require = 1)

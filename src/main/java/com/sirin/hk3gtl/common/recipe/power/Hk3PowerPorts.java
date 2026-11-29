@@ -2,6 +2,7 @@ package com.sirin.hk3gtl.common.recipe.power;
 
 import com.gregtechceu.gtceu.api.GTValues;
 import com.gregtechceu.gtceu.api.capability.IEnergyContainer;
+import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.sirin.hk3gtl.common.recipe.Hk3ResearchProcessPlans;
@@ -24,8 +25,10 @@ import com.sirin.hk3gtl.common.constants.Hk3Tiers;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.sirin.hk3gtl.common.machine.trait.Hk3PlayerGridEnergyTrait;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.fml.ModList;
+import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,6 +42,7 @@ import java.util.UUID;
  * 从GT实际配方代理取出可验证的现有能源缓冲仓，不按聚合电压猜测单仓供能。
  */
 public final class Hk3PowerPorts {
+    private static final ResourceLocation ADD_GRID_INPUT = new ResourceLocation("gtladditions", "wireless_energy_network_input_terminal");
     private Hk3PowerPorts() {}
     public static Hk3PortPayment.Port of(NotifiableEnergyContainer energy) { return new Buffer(energy); }
 
@@ -47,6 +51,13 @@ public final class Hk3PowerPorts {
         var seen = Collections.newSetFromMap(new IdentityHashMap<IEnergyContainer, Boolean>());
         boolean addonGrid = ModList.get().isLoaded("gtl_enhancedcore");
         var gridAccounts = new HashSet<UUID>();
+        if (logic.getMachine() instanceof WorkableElectricMultiblockMachine machine) {
+            var nativeGrid = NativeAddGrid.find(machine);
+            if (nativeGrid != null) {
+                result.add(nativeGrid);
+                gridAccounts.add(TeamUtil.getTeamUUID(nativeGrid.owner));
+            }
+        }
         for (IO io : List.of(IO.IN, IO.BOTH)) {
             var handlers = logic.machine.getCapabilitiesProxy().get(io, EURecipeCapability.CAP);
             if (handlers == null) continue;
@@ -56,8 +67,8 @@ public final class Hk3PowerPorts {
                         && grid.getMachine() instanceof Hk3WorkableMultiblockMachine machine && machine.getOwnerUUID() != null)
                     result.add(new PlayerGrid(grid, machine.getOwnerUUID()));
                 else if (standard(energy)) result.add(new Buffer((NotifiableEnergyContainer) energy));
-                else if (addonGrid) {
-                    var grid = AddonGrid.from(energy);
+                else {
+                    var grid = AddonGrid.from(energy, addonGrid);
                     if (grid != null && gridAccounts.add(TeamUtil.getTeamUUID(grid.owner))) result.add(0, grid);
                 }
             }
@@ -83,14 +94,15 @@ public final class Hk3PowerPorts {
     }
 
     public static int inputTier(WorkableElectricMultiblockMachine machine, int baseTier) {
+        if (NativeAddGrid.find(machine) != null) return Math.max(baseTier, Hk3Tiers.CEV);
         boolean enhanced = ModList.get().isLoaded("gtl_enhancedcore");
         long voltage = 0;
         for (IO io : List.of(IO.IN, IO.BOTH)) {
             var handlers = machine.getCapabilitiesProxy().get(io, EURecipeCapability.CAP);
             if (handlers == null) continue;
             for (var handler : handlers) {
-                if (!(handler instanceof IEnergyContainer energy) || energy.getInputAmperage() <= 0) continue;
-                voltage = Math.max(voltage, enhanced ? AddonGrid.inputVoltage(energy) : energy.getInputVoltage());
+                if (!(handler instanceof IEnergyContainer energy)) continue;
+                voltage = Math.max(voltage, AddonGrid.inputVoltage(energy, enhanced));
             }
         }
         for (int tier = Hk3Tiers.CEV; tier > Math.max(baseTier, GTValues.MAX); tier--)
@@ -115,40 +127,107 @@ public final class Hk3PowerPorts {
         @Override public Hk3RefundJournal.Action refund(BigInteger applied) { return Hk3RefundActions.grid(source, applied); }
     }
 
+    public static boolean hasNativeAddGrid(WorkableElectricMultiblockMachine machine) {
+        return NativeAddGrid.find(machine) != null;
+    }
+
+    private static final class NativeAddGrid implements Hk3PortPayment.Port {
+        private final MetaMachine source;
+        private final UUID owner;
+        private Hk3GridEnergyRefund refundSource;
+
+        private NativeAddGrid(MetaMachine source, UUID owner) {
+            this.source = source;
+            this.owner = owner;
+        }
+
+        // 新版 Add 将无线处理器交给控制器，不放入 EU 配方能力表。
+        private static final ClassValue<Method> HANDLER = new ClassValue<>() {
+            @Override protected Method computeValue(Class<?> type) {
+                try { return type.getMethod("getWirelessNetworkEnergyHandler"); }
+                catch (NoSuchMethodException absent) { return null; }
+            }
+        };
+
+        private static NativeAddGrid find(WorkableElectricMultiblockMachine machine) {
+            var getter = HANDLER.get(machine.getClass());
+            if (getter == null) return null;
+            try {
+                if (!(getter.invoke(machine) instanceof MachineTrait handler)) return null;
+                MetaMachine source = handler.getMachine();
+                UUID owner;
+                if (ADD_GRID_INPUT.equals(source.getDefinition().getId()) && machine.getParts().contains(source))
+                    owner = ((IBindable) source).getUUID();
+                else if (source == machine) owner = (UUID) source.getClass().getMethod("getUuid").invoke(source);
+                else return null;
+                return owner == null ? null : new NativeAddGrid(source, owner);
+            } catch (ReflectiveOperationException incompatible) { return null; }
+        }
+
+        @Override public BigInteger available() { return WirelessEnergyManager.getUserEU(owner).max(BigInteger.ZERO); }
+        @Override public BigInteger power() { return BigInteger.valueOf(Long.MAX_VALUE); }
+        @Override public BigInteger change(BigInteger delta) {
+            refundSource = Hk3GridEnergyRefund.capture(source.getLevel().getServer(), owner);
+            return WirelessEnergyManager.addEUToGlobalEnergyMap(owner, delta, source) ? delta : BigInteger.ZERO;
+        }
+        @Override public Hk3RefundJournal.Action refund(BigInteger applied) {
+            return Hk3RefundActions.grid(refundSource, applied);
+        }
+    }
+
     private static final class AddonGrid implements Hk3PortPayment.Port {
-        private final GridEnergyRecipeInput input;
+        private final IEnergyContainer energy;
+        private final boolean enhanced;
         private final MinecraftServer server;
         private final UUID owner;
         private Hk3GridEnergyRefund source;
 
-        private AddonGrid(GridEnergyRecipeInput input, MinecraftServer server, UUID owner) {
-            this.input = input;
+        private AddonGrid(IEnergyContainer energy, boolean enhanced, MinecraftServer server, UUID owner) {
+            this.energy = energy;
+            this.enhanced = enhanced;
             this.server = server;
             this.owner = owner;
         }
-        private static long inputVoltage(IEnergyContainer energy) {
-            if (energy instanceof GridEnergyRecipeInput input && input.gridEnergyUnboundedPower())
-                return input.gridEnergyConnected() ? Long.MAX_VALUE : 0;
-            return energy.getInputVoltage();
+
+        private static boolean nativeTerminal(MachineTrait trait) {
+            return ADD_GRID_INPUT.equals(trait.getMachine().getDefinition().getId());
         }
 
-        private static AddonGrid from(IEnergyContainer energy) {
-            if (energy instanceof GridEnergyRecipeInput input && input.gridEnergyUnboundedPower()
-                    && input.gridEnergyConnected() && energy instanceof MachineTrait trait
-                    && trait.getMachine() instanceof IBindable terminal) {
-                return new AddonGrid(input, trait.getMachine().getLevel().getServer(), terminal.getUUID());
-            }
-            return null;
+        private static long inputVoltage(IEnergyContainer energy, boolean enhanced) {
+            if (enhanced && EnhancedGrid.unbounded(energy)) return EnhancedGrid.connected(energy) ? Long.MAX_VALUE : 0;
+            if (energy instanceof MachineTrait trait && nativeTerminal(trait)
+                    && ((IBindable) trait.getMachine()).getUUID() == null) return 0;
+            return energy.getInputAmperage() > 0 ? energy.getInputVoltage() : 0;
         }
 
-        @Override public BigInteger available() { return input.gridEnergyAvailable(); }
+        private static AddonGrid from(IEnergyContainer energy, boolean enhanced) {
+            if (!(energy instanceof MachineTrait trait) || !(trait.getMachine() instanceof IBindable terminal)) return null;
+            UUID owner = terminal.getUUID();
+            if (owner == null) return null;
+            boolean bridge = enhanced && EnhancedGrid.unbounded(energy);
+            if (bridge ? !EnhancedGrid.connected(energy) : !nativeTerminal(trait) || energy.getInputAmperage() <= 0) return null;
+            return new AddonGrid(energy, bridge, trait.getMachine().getLevel().getServer(), owner);
+        }
+
+        @Override public BigInteger available() {
+            return enhanced ? EnhancedGrid.available(energy) : WirelessEnergyManager.getUserEU(owner).max(BigInteger.ZERO);
+        }
         @Override public BigInteger power() { return BigInteger.valueOf(Long.MAX_VALUE); }
         @Override public BigInteger change(BigInteger delta) {
             source = Hk3GridEnergyRefund.capture(server, owner);
-            return input.gridEnergyTransfer(delta) ? delta : BigInteger.ZERO;
+            return enhanced ? EnhancedGrid.change(energy, delta) : BigInteger.valueOf(energy.changeEnergy(delta.longValueExact()));
         }
-        @Override public Hk3RefundJournal.Action refund(BigInteger applied) {
-            return Hk3RefundActions.grid(source, applied);
+        @Override public Hk3RefundJournal.Action refund(BigInteger applied) { return Hk3RefundActions.grid(source, applied); }
+    }
+
+    private static final class EnhancedGrid {
+        private static boolean unbounded(IEnergyContainer energy) {
+            return energy instanceof GridEnergyRecipeInput input && input.gridEnergyUnboundedPower();
+        }
+        private static boolean connected(IEnergyContainer energy) { return ((GridEnergyRecipeInput) energy).gridEnergyConnected(); }
+        private static BigInteger available(IEnergyContainer energy) { return ((GridEnergyRecipeInput) energy).gridEnergyAvailable(); }
+        private static BigInteger change(IEnergyContainer energy, BigInteger delta) {
+            return ((GridEnergyRecipeInput) energy).gridEnergyTransfer(delta) ? delta : BigInteger.ZERO;
         }
     }
 

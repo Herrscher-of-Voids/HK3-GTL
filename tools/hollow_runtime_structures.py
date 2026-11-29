@@ -105,12 +105,17 @@ def process_structure(job):
 def main():
     resources, report = map(Path, sys.argv[1:])
     resources = resources.resolve()
-    jobs = [(str(resources), key, str(path), str(metadata_path) if metadata_path else None)
-            for key, path, metadata_path in structures(resources) if read_header(path)['count'] >= THRESHOLD]
+    jobs = []
+    for key, path, metadata_path in structures(resources):
+        count = read_header(path)['count']
+        if count >= THRESHOLD:
+            job = (str(resources), key, str(path), str(metadata_path) if metadata_path else None)
+            jobs.append((count, job))
     report.parent.mkdir(parents=True, exist_ok=True)
     completed = {}
     with ProcessPoolExecutor(max_workers=min(int(os.environ.get("HK3GTL_HOLLOW_WORKERS", "4")), len(jobs))) as pool:
-        futures = {pool.submit(process_structure, job): index for index, job in enumerate(jobs)}
+        order = sorted(range(len(jobs)), key=lambda index: jobs[index][0], reverse=True)
+        futures = {pool.submit(process_structure, jobs[index][1]): index for index in order}
         for future in as_completed(futures):
             index = futures[future]
             result = future.result()

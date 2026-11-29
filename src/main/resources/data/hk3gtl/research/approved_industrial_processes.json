@@ -6869,7 +6869,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hbv_r21",
@@ -7775,7 +7775,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hbv_u02",

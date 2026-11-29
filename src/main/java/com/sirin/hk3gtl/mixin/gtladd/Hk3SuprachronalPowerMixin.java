@@ -1,5 +1,6 @@
 package com.sirin.hk3gtl.mixin.gtladd;
 
+import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
@@ -48,6 +49,15 @@ public abstract class Hk3SuprachronalPowerMixin extends RecipeLogic implements H
             super.onRecipeFinish();
             callback.cancel();
         }
+    }
+
+    @Override
+    protected boolean handleRecipeIO(GTRecipe recipe, IO io) {
+        if (hk3gtl$usesFixedMutablePower() && Hk3RecipePower.marked(recipe)) {
+            return io == IO.IN ? RecipeRunnerHelper.handleRecipeInput(machine, recipe)
+                    : RecipeRunnerHelper.handleRecipeOutput(machine, recipe);
+        }
+        return super.handleRecipeIO(recipe, io);
     }
 
     @Shadow public abstract boolean isMultipleRecipeMode();

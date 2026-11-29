@@ -1,14 +1,25 @@
 package com.sirin.hk3gtl.mixin;
 
+import com.gregtechceu.gtceu.api.capability.recipe.EURecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.IRecipeCapabilityHolder;
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
+import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
+import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.sirin.hk3gtl.common.recipe.power.Hk3RecipePower;
+import org.gtlcore.gtlcore.api.recipe.RecipeResult;
+import org.gtlcore.gtlcore.api.recipe.RecipeRunnerHelper;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 显式HK高阶工况按同源费用模拟能源，其他tick能力继续走GT原匹配器。
@@ -26,12 +37,39 @@ public abstract class Hk3PowerRecipeMixin {
             result.setReturnValue(GTRecipe.ActionResult.FAIL_NO_REASON);
             return;
         }
-        var check = Hk3RecipePower.check(recipe, machine.getRecipeLogic());
-        if (check.isSuccess()) {
-            GTRecipe without = Hk3RecipePower.withoutEU(recipe);
-            check = without.matchRecipeContents(IO.IN, holder, without.tickInputs, true);
-            if (check.isSuccess()) check = without.matchRecipeContents(IO.OUT, holder, without.tickOutputs, true);
+        var check = hk3gtl$matchFixedInput(recipe, machine);
+        result.setReturnValue(check.isSuccess() ? recipe.matchRecipeContents(IO.OUT, machine, recipe.tickOutputs, true) : check);
+    }
+
+    // GTL Core 调用内容匹配器筛选候选配方，不经过 matchTickRecipe。
+    @Inject(method = "matchRecipeContents", at = @At("HEAD"), cancellable = true, require = 1)
+    private void hk3gtl$matchPowerDuringLookup(IO io, IRecipeCapabilityHolder holder,
+                                             Map<RecipeCapability<?>, List<Content>> contents, boolean tick,
+                                             CallbackInfoReturnable<GTRecipe.ActionResult> result) {
+        GTRecipe recipe = (GTRecipe) (Object) this;
+        if (!(holder instanceof IRecipeLogicMachine machine)) return;
+        if (tick) {
+            if (io == IO.IN && contents == recipe.tickInputs && Hk3RecipePower.marked(recipe))
+                result.setReturnValue(hk3gtl$matchFixedInput(recipe, machine));
+            return;
         }
-        result.setReturnValue(check);
+        if (!(machine instanceof WorkableElectricMultiblockMachine)
+                || (!Hk3RecipePower.marked(recipe) && !Hk3RecipePower.usesGtlSpsIo(recipe, machine))) return;
+        if (io == IO.IN && contents == recipe.inputs) {
+            result.setReturnValue(RecipeRunnerHelper.matchRecipeInput(machine, recipe)
+                    ? GTRecipe.ActionResult.SUCCESS : GTRecipe.ActionResult.fail(RecipeResult.FAIL_INPUT::reason));
+        } else if (io == IO.OUT && contents == recipe.outputs) {
+            result.setReturnValue(RecipeRunnerHelper.matchRecipeOutput(machine, recipe)
+                    ? GTRecipe.ActionResult.SUCCESS : GTRecipe.ActionResult.fail(RecipeResult.FAIL_OUTPUT::reason));
+        }
+    }
+
+    @Unique
+    private static GTRecipe.ActionResult hk3gtl$matchFixedInput(GTRecipe recipe, IRecipeLogicMachine machine) {
+        var check = Hk3RecipePower.check(recipe, machine.getRecipeLogic());
+        if (!check.isSuccess()) return check;
+        var otherInputs = new HashMap<>(recipe.tickInputs);
+        otherInputs.remove(EURecipeCapability.CAP);
+        return recipe.matchRecipeContents(IO.IN, machine, otherInputs, true);
     }
 }

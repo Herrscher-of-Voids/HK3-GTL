@@ -5,6 +5,8 @@ import com.sirin.hk3gtl.common.config.Hk3ResearchSettings;
 import com.sirin.hk3gtl.common.machine.research.*;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
+import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.sirin.hk3gtl.common.easter.Hk3EggProduction;
 import com.sirin.hk3gtl.common.integration.Hk3QuestEvents;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
@@ -58,7 +60,7 @@ public final class Hk3ResearchRecipeRuntime {
             if(entries.isEmpty()&&(!recipe.data.getString(PLAN).isBlank()||knownRecipe(recipe)))return false;
             for(var raw:entries){
                 var entry=(CompoundTag)raw;var p=PLANS.get(entry.getString(PLAN));
-                if(!matches(p,entry.getString("Recipe"))||!allowed(machine,entry.getString(PLAN)))return false;
+                if(!allowed(machine,p,entry.getString("Recipe")))return false;
             }
             return true;
         }
@@ -67,14 +69,21 @@ public final class Hk3ResearchRecipeRuntime {
             String path=recipe.id.getPath();String name=path.substring(path.lastIndexOf('/')+1);
             return !PLANS.containsKey(name);
         }
-        return matches(PLANS.get(id),recipe.id.toString())&&allowed(machine,id);
+        return allowed(machine,PLANS.get(id),recipe.id.toString());
     }
     private static boolean knownRecipe(GTRecipe recipe){
         String path=recipe.id.getPath();return PLANS.containsKey(path.substring(path.lastIndexOf('/')+1));
     }
-    private static boolean matches(Hk3ResearchProcessPlans.Plan plan,String recipe){
-        if(plan==null)return false;
-        String path=Hk3ResearchProcessTypes.of(plan).registryName.getPath()+"/"+plan.id();
+    private static GTRecipeType executedType(Hk3ResearchProcessPlans.Plan plan,String recipe){
+        if(plan==null)return null;
+        var type=Hk3ResearchProcessTypes.of(plan);
+        if(matches(type,plan.id(),recipe))return type;
+        // GTCEu 将普通化学配方复制到大型化学反应釜。
+        var large=GTRecipeTypes.LARGE_CHEMICAL_RECIPES;
+        return type==GTRecipeTypes.CHEMICAL_RECIPES && matches(large,plan.id(),recipe) ? large : null;
+    }
+    private static boolean matches(GTRecipeType type,String id,String recipe){
+        String path=type.registryName.getPath()+"/"+id;
         return recipe.equals("hk3gtl:"+path)||recipe.equals("gtceu:"+path);
     }
     private record Source(UUID owner,UUID team) {}
@@ -84,11 +93,12 @@ public final class Hk3ResearchRecipeRuntime {
         var owner=holder.getPersistentData().getUUID(Hk3EggProduction.OWNER);
         return new Source(owner,Hk3ResearchTeams.scope(machine.getLevel().getServer(),owner));
     }
-    private static boolean allowed(MetaMachine machine,String id){
-        var p=PLANS.get(id);if(p==null||!Hk3IndustrialExtensionPolicy.permits(p.role(),p.provisional())
+    private static boolean allowed(MetaMachine machine,Hk3ResearchProcessPlans.Plan p,String recipe){
+        var type=executedType(p,recipe);
+        if(type==null||!Hk3IndustrialExtensionPolicy.permits(p.role(),p.provisional())
                 ||machine.getLevel()==null||machine.getLevel().getServer()==null)return false;
         // 必须实际注册对应类型；切换界面当前模式不能改变固定工艺身份。
-        if(!Arrays.asList(machine.getDefinition().getRecipeTypes()).contains(Hk3ResearchProcessTypes.of(p)))return false;
+        if(!Arrays.asList(machine.getDefinition().getRecipeTypes()).contains(type))return false;
         if (p.role().equals("GTL_SUPRACHRONAL_ASSEMBLY_LINE") && p.id().startsWith("approved_")
                 && p.requirements().isEmpty() && p.requiredFacts().isEmpty() && p.facts().isEmpty()
                 && p.experiment().isBlank() && p.inputHw() == 0) return true;

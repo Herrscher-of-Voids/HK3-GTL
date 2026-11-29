@@ -3,6 +3,7 @@ package com.sirin.hk3gtl.common.recipe.power;
 import com.gregtechceu.gtceu.api.GTValues;
 import com.gregtechceu.gtceu.api.capability.recipe.EURecipeCapability;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
+import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
@@ -18,6 +19,7 @@ import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.sirin.hk3gtl.common.machine.trait.Hk3PlayerGridEnergyTrait;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import com.sirin.hk3gtl.common.easter.Hk3EggProduction;
 import org.gtlcore.gtlcore.common.machine.trait.MultipleRecipesLogic;
@@ -34,6 +36,7 @@ public final class Hk3RecipePower {
     public static final String MATERIAL_TIER_KEY = "hk3_main_material_tier";
     public static final String MINIMUM_COST_KEY = "hk3_required_eut";
     public static final String EXACT_COST_KEY = "hk3_exact_eut";
+    private static final ResourceLocation STANDARD_SPS = new ResourceLocation("gtceu", "sps_crafting");
     private static final String INVALID_KEY = "hk3_invalid_power";
     private static final ThreadLocal<RecipeLogic> ISOLATED = new ThreadLocal<>();
     private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
@@ -47,6 +50,10 @@ public final class Hk3RecipePower {
         long cost = builder.EUt();
         if (cost < Hk3Values.VA_LONG[tier]) throw new IllegalArgumentException("高阶工况耗电低于对应电压基准");
         return builder.addData(TIER_KEY, tier).addData(MINIMUM_COST_KEY, Long.toString(cost));
+    }
+
+    public static boolean usesGtlSpsIo(GTRecipe recipe, IRecipeLogicMachine machine) {
+        return recipe.id.getNamespace().equals("hk3gtl") && STANDARD_SPS.equals(machine.self().getDefinition().getId());
     }
 
     public static boolean marked(GTRecipe recipe) {

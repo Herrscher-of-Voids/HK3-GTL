@@ -1,7 +1,7 @@
 package com.sirin.hk3gtl.mixin.gtladd;
 
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
-import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
+import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.logic.OCParams;
@@ -14,6 +14,7 @@ import com.sirin.hk3gtl.common.recipe.power.Hk3RecipePower;
 import com.sirin.hk3gtl.common.research.Hk3ResearchRecipeRuntime;
 import org.gtlcore.gtlcore.api.recipe.RecipeRunnerHelper;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,10 +27,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 @Pseudo
 @Mixin(targets = "com.gtladd.gtladditions.api.machine.logic.GTLAddMultipleRecipesLogic", remap = false)
 public abstract class Hk3AddPowerBatchMixin implements Hk3PowerWork.Batch {
+    @Shadow @Final private Predicate<IRecipeLogicMachine> beforeWorking;
     @Shadow protected abstract boolean checkBeforeWorking();
     @Shadow protected abstract Set<GTRecipe> lookupRecipeIterator();
     @Unique private List<GTRecipe> hk3gtl$receipts;
@@ -38,8 +41,11 @@ public abstract class Hk3AddPowerBatchMixin implements Hk3PowerWork.Batch {
             "Lcom/gtladd/gtladditions/api/machine/logic/GTLAddMultipleRecipesLogic;getGTRecipe()Lcom/gregtechceu/gtceu/api/recipe/GTRecipe;"))
     private GTRecipe hk3gtl$planExact(@Coerce Object logic, Operation<GTRecipe> original) {
         RecipeLogic worker = (RecipeLogic) logic;
-        if (Arrays.stream(((WorkableMultiblockMachine) worker.getMachine()).getRecipeTypes())
-                .anyMatch(Hk3PowerPorts::usesExtendedVoltage) && checkBeforeWorking()) {
+        var machine = (WorkableElectricMultiblockMachine) worker.getMachine();
+        if (Arrays.stream(machine.getRecipeTypes()).anyMatch(Hk3PowerPorts::usesExtendedVoltage)
+                && (Hk3PowerPorts.hasNativeAddGrid(machine)
+                    ? worker.machine.hasProxies() && (beforeWorking == null || beforeWorking.test(worker.machine))
+                    : checkBeforeWorking())) {
             for (GTRecipe recipe : lookupRecipeIterator()) {
                 if (!Hk3RecipePower.marked(recipe)) continue;
                 GTRecipe fixed = worker.machine.doModifyRecipe(recipe.copy(), new OCParams(), new OCResult());
