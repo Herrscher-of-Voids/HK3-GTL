@@ -107,6 +107,7 @@
     "enhanced.iv.Hk3IvNativePowerMixin",
     "enhanced.iv.Hk3IvDeliveryMixin",
     "enhanced.iv.Hk3IvNativeMatchMixin",
+    "enhanced.iv.Hk3IvPatternAdmissionMixin",
     "enhanced.iv.Hk3IvPowerMixin",
     "gtlcore.Hk3ProbabilityAssemblyMixin",
     "gtlcore.Hk3StockingCraftingCardMixin",

@@ -190,7 +190,7 @@ $saveButton.Add_Click({
         $temporaryPath = Join-Path $credentialDirectory ('image-relay.' + [Guid]::NewGuid().ToString('N') + '.tmp')
         [System.IO.File]::WriteAllText($temporaryPath, $encryptedJson, (New-Object System.Text.UTF8Encoding($false)))
         if ([System.IO.File]::Exists($credentialPath)) {
-            [System.IO.File]::Replace($temporaryPath, $credentialPath, $null)
+            [System.IO.File]::Replace($temporaryPath, $credentialPath, [NullString]::Value)
         } else {
             [System.IO.File]::Move($temporaryPath, $credentialPath)
         }

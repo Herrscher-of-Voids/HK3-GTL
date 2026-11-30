@@ -51,6 +51,14 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".Hk3ConflictingRecipeTypesMixin")) {
             return !conflictingRecipeTypes().isEmpty();
         }
+        if (mixinClassName.endsWith(".Hk3IvPatternAdmissionMixin")) {
+            var buffers = bytecode("gtl_enhancedcore", targetClassName);
+            return buffers != null && localSlot(buffers, "push", "matches", 22, "Ljava/util/List;")
+                    && localSlot(buffers, "push", "scales", 23, "Ljava/util/Map;")
+                    && buffers.methods.stream().filter(method -> method.name.equals("push"))
+                        .flatMap(method -> java.util.Arrays.stream(method.instructions.toArray()))
+                        .anyMatch(node -> node instanceof LdcInsnNode label && "MATCH_RECIPE".equals(label.cst));
+        }
         if (mixinClassName.startsWith("com.sirin.hk3gtl.mixin.enhanced.iv.")) {
             String job = IV + "IvJob";
             var data = bytecode("gtl_enhancedcore", job.replace('/', '.'));
@@ -249,7 +257,8 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
                 && logic.interfaces.contains("org/gtlcore/gtlcore/api/machine/trait/ILockRecipe")
                 && logic.fields.stream().anyMatch(f -> f.name.equals("recipeCheck") && f.desc.equals("Ljava/util/function/BiPredicate;"))
                 && hasMethod(logic, "handleRecipeWorking", "()V") && hasMethod(logic, "onRecipeFinish", "()V")
-                && hasMethod(logic, "isMultipleRecipeMode", "()Z") && hasMethod(logic, "findAndHandleRecipe", "()V")
+                && hasMethod(logic, "isMultipleRecipeMode", "()Z") && hasMethod(logic, "getMultipleThreads", "()I")
+                && hasMethod(logic, "findAndHandleRecipe", "()V")
                 && hasMethod(logic, "getRecipe", "()Lcom/gregtechceu/gtceu/api/recipe/GTRecipe;")
                 && hasMethod(logic, "checkRecipe", "(" + GT_RECIPE + ")Z");
     }

@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -31,25 +32,20 @@ public final class Hk3HeightService {
         validateReferencedTypes(registryAccess);
         state = migrateStargateJourney062(registryAccess, state);
         var registry = registryAccess.registryOrThrow(Registries.DIMENSION_TYPE);
-        Map<String, Hk3HeightBounds> original = new TreeMap<>();
+        if (registry.entrySet().isEmpty()) throw new IllegalStateException("维度类型注册表为空，拒绝保存高度合同。");
+        Map<String, Hk3HeightBounds> original = new TreeMap<>(state.dimensions());
         for (var entry : registry.entrySet()) {
             String id = entry.getKey().location().toString();
             var type = entry.getValue();
-            if (state.dimensions().isEmpty()) {
-                if (applied) throw new IllegalStateException("高度已应用却缺少原始边界，拒绝保存。");
+            var saved = original.get(id);
+            if (saved == null && !applied) {
                 original.put(id, Hk3HeightPolicy.expand(type.minY(), type.height(), type.logicalHeight(), state.topExclusive()));
-            } else {
-                var saved = state.dimensions().get(id);
-                if (saved == null || type.minY() != saved.originalMinY() || type.logicalHeight() != saved.logicalHeight()
-                    || type.height() != (applied ? saved.newHeight() : saved.originalHeight()))
-                    throw new IllegalStateException("高度合同与当前维度边界不一致，拒绝保存：" + id);
-                original.put(id, saved);
+            } else if (saved == null || type.minY() != saved.originalMinY() || type.logicalHeight() != saved.logicalHeight()
+                    || type.height() != (applied ? saved.newHeight() : saved.originalHeight())) {
+                throw new IllegalStateException("高度合同与当前维度边界不一致，拒绝保存：" + id);
             }
         }
-        if (original.isEmpty()) throw new IllegalStateException("维度类型注册表为空，拒绝保存未冻结的高度合同。");
-        if (!state.dimensions().isEmpty() && !state.dimensions().keySet().equals(original.keySet()))
-            throw new IllegalStateException("高度合同中的维度类型已缺失，拒绝保存。");
-        return state.dimensions().isEmpty() ? state.withDimensions(original) : state;
+        return original.size() == state.dimensions().size() ? state : state.withDimensions(original);
     }
 
     private static void validateReferencedTypes(RegistryAccess access) {
@@ -133,19 +129,25 @@ public final class Hk3HeightService {
         Hk3HeightPolicy.requireTopExclusive(state.topExclusive());
         validateReferencedTypes(server.registryAccess());
         var registry = server.registryAccess().registryOrThrow(Registries.DIMENSION_TYPE);
-        Map<String, Hk3HeightBounds> planned = new TreeMap<>();
+        Map<String, Hk3HeightBounds> planned = new TreeMap<>(state.dimensions());
         Map<String, DimensionType> types = new TreeMap<>();
         for (var entry : registry.entrySet()) {
             String id = entry.getKey().location().toString();
             var type = entry.getValue();
             if (!((Object)type instanceof Hk3DimensionTypeHeightAccessor))
                 throw new IllegalStateException("HK3GTL高度访问器缺失：" + id);
-            planned.put(id, Hk3HeightPolicy.expand(type.minY(), type.height(), type.logicalHeight(), state.topExclusive()));
+            var bounds = Hk3HeightPolicy.expand(type.minY(), type.height(), type.logicalHeight(), state.topExclusive());
+            var saved = planned.put(id, bounds);
+            if (saved != null && !saved.equals(bounds))
+                throw new IllegalStateException("本世界高度合同与当前维度边界不一致：" + id);
             types.put(id, type);
         }
-        if (planned.isEmpty()) throw new IllegalStateException("维度类型注册表为空，拒绝应用高度合同。");
-        if (!state.dimensions().isEmpty() && !state.dimensions().equals(planned))
-            throw new IllegalStateException("本世界高度合同与当前维度类型/原高度不一致。请恢复原模组与数据包，不得缩高或忽略合同打开。");
+        if (types.isEmpty()) throw new IllegalStateException("维度类型注册表为空，拒绝应用高度合同。");
+        if (planned.size() > types.size()) {
+            var absent = new TreeSet<>(planned.keySet());
+            absent.removeAll(types.keySet());
+            LOGGER.warn("[HK3GTL高度] 保留暂未注册的维度类型边界：{}", absent);
+        }
         for (var entry : types.entrySet()) {
             var bounds = planned.get(entry.getKey());
             ((Hk3DimensionTypeHeightAccessor)(Object)entry.getValue()).hk3gtl$setPhysicalHeight(bounds.newHeight());
@@ -153,6 +155,6 @@ public final class Hk3HeightService {
         data.hk3gtl$setHeightState(state.withDimensions(planned));
         data.hk3gtl$markHeightApplied();
         LOGGER.info("[HK3GTL高度] 世界合同{}已应用{}种维度类型；最高可建Y={}，原minY/逻辑高度/地形保持。",
-            state.worldId(), planned.size(), state.topExclusive() - 1);
+            state.worldId(), types.size(), state.topExclusive() - 1);
     }
 }
