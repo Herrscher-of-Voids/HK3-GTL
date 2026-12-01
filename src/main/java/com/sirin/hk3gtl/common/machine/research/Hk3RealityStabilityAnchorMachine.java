@@ -113,7 +113,7 @@ public final class Hk3RealityStabilityAnchorMachine extends Hk3LateIndustrialMac
         var inputs = new CompoundTag();
         inputs.putLong("EU", cost);
         var outputs = new CompoundTag();
-        outputs.putInt("SuppressionRadius", enhanced ? 128 : 64);
+        outputs.putString("SuppressionCoverage", "ftb_claims");
         outputs.putInt("SuppressionPercent", enhanced ? 75 : 50);
         receipt.put("Inputs", inputs);
         receipt.put("Outputs", outputs);
@@ -134,6 +134,6 @@ public final class Hk3RealityStabilityAnchorMachine extends Hk3LateIndustrialMac
         lines.add(Component.translatable("hk3gtl.machine.stability_anchor.contract"));
         if (!isRemote() && paidTick == getLevel().getGameTime())
             lines.add(Component.translatable("hk3gtl.machine.stability_anchor.active",
-                    paidEnhanced ? 128 : 64, paidEnhanced ? 75 : 50));
+                    paidEnhanced ? 75 : 50));
     }
 }

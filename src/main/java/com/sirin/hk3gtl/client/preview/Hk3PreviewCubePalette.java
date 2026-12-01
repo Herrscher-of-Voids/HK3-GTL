@@ -2,6 +2,7 @@ package com.sirin.hk3gtl.client.preview;
 
 import com.lowdragmc.lowdraglib.client.model.custommodel.LDLMetadataSection;
 import com.lowdragmc.lowdraglib.client.model.custommodel.CustomBakedModel;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -13,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.client.model.data.ModelData;
+import org.slf4j.Logger;
 
 import java.util.IdentityHashMap;
 import java.util.HashSet;
@@ -20,6 +22,7 @@ import java.util.Set;
 
 /** 仅捕获确定为标准实体立方体的真实烘焙面；其余模型交还原渲染器。 */
 final class Hk3PreviewCubePalette {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<BlockState> REPORTED = new HashSet<>();
     record Face(float[] vertices, float[] bounds, int uAxis, int vAxis, int color, float[] ctmTiles) {}
     final Face[][] faces;
@@ -100,7 +103,7 @@ final class Hk3PreviewCubePalette {
     }
 
     private static void report(BlockState state, StringBuilder chain, Object layer, String result) {
-        if (REPORTED.add(state)) com.mojang.logging.LogUtils.getLogger().info(
+        if (LOGGER.isTraceEnabled() && REPORTED.add(state)) LOGGER.trace(
                 "自家预览材质捕获：{}，模型链={}，层={}，结果={}", state, chain, layer, result);
     }
 

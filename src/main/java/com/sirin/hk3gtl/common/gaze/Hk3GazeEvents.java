@@ -27,13 +27,13 @@ public final class Hk3GazeEvents {
                     player.sendSystemMessage(Component.literal("注视度：个人 " + Hk3GazeManager.getGaze(player)
                             + "，有效 " + Hk3GazeManager.getEffectiveGaze(player) + "，在线团队最高 " + team
                             + "，缓冲" + (Hk3GazeManager.isBufferActive(player) ? "生效" : "未生效")
-                            + "。S01免压；其他研究所按本机有效锚计算。"));
+                            + "。S01免压；其他研究设施在本队 FTB 认领区块内可获得稳定锚保护。"));
                     return 1;
                 }))
                 .then(Commands.literal("sources").executes(ctx -> {
                     var player = ctx.getSource().getPlayerOrException();
                     var list = Hk3GazeJournal.recent(player.getPersistentData());
-                    if (list.isEmpty()) player.sendSystemMessage(Component.literal("暂无来源记录；旧档已有注视保留，不倒推或补扣历史。"));
+                    if (list.isEmpty()) player.sendSystemMessage(Component.literal("暂无来源记录。"));
                     for (int i = Math.max(0, list.size() - 10); i < list.size(); i++) {
                         var row = list.getCompound(i);
                         player.sendSystemMessage(Component.literal(row.getString("Source") + "：" + row.getInt("Before")

@@ -28,6 +28,7 @@ import appeng.parts.networking.CablePart;
 import appeng.helpers.patternprovider.PatternContainer;
 import appeng.me.InWorldGridNode;
 import appeng.util.Platform;
+import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
 import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
 import com.sirin.hk3gtl.common.machine.ae.Hk3NexusMachine;
@@ -262,10 +263,7 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
     public IItemTransfer pager(IntSupplier page, int size) { return cells.pager(page, size); }
     public BigInteger stored(AEKey key) { return cells.stored(key); }
     public boolean isInfiniteSource(AEKey key) {
-        var source = IActionSource.ofMachine(this);
-        for (var nexus : getGrid().getMachines(Hk3NexusGrid.class))
-            if (nexus.cells.infinite(key, source)) return true;
-        return false;
+        return Hk3InfiniteSources.contains(getGrid().getStorageService().getInventory(), key, IActionSource.ofMachine(this));
     }
 
     public boolean bind(ItemStack stack) {

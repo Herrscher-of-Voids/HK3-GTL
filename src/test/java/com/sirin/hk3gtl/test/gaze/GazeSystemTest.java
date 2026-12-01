@@ -84,13 +84,8 @@ public class GazeSystemTest {
         var suppressed = Hk3ResearchStartService.materials(plan, 2, 100, .75);
         check(suppressed.get(0).count() < quote.get(0).count() && plan.points() == 100, "锚影响材料不改点价");
         check(quote.get(0).count() == 127, "后续压力变化不改旧报价");
-        near(Hk3GazeRules.suppression(true, true, false, 4096), .5, "64格边界包含");
-        near(Hk3GazeRules.suppression(true, true, false, 4097), 0, "超64格无效");
-        near(Hk3GazeRules.suppression(true, true, true, 16384), .75, "128格边界包含");
-        near(Hk3GazeRules.suppression(true, true, true, 16385), 0, "超128格无效");
-        near(Hk3GazeRules.suppression(false, true, true, 0), 0, "异队不共享");
-        near(Hk3GazeRules.suppression(true, false, true, 0), 0, "未付电无效");
-        near(Hk3GazeRules.suppression(true, true, true, Double.NaN), 0, "非法距离无效");
+        near(Hk3GazeRules.suppression(false), .5, "基础稳定锚抑制比例");
+        near(Hk3GazeRules.suppression(true), .75, "强化稳定锚抑制比例");
         check(Hk3GazeRules.add(999, Integer.MAX_VALUE, 1000) == 1000, "正溢出不反向降压");
         check(Hk3GazeRules.add(1, Integer.MIN_VALUE, 1000) == 0, "负溢出不变正");
         check(Hk3GazeRules.bufferActive(6000, 5999), "缓冲到期前一刻");

@@ -1,9 +1,13 @@
 package com.sirin.hk3gtl.common.event;
 
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.KeyCounter;
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.sirin.hk3gtl.common.communication.Hk3FirstContactService;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
 import com.sirin.hk3gtl.common.constants.Hk3Constants;
+import com.sirin.hk3gtl.common.gaze.Hk3GazeAeInventory;
+import com.sirin.hk3gtl.common.gaze.Hk3GazeJournal;
 import com.sirin.hk3gtl.common.gaze.Hk3GazeManager;
 import com.sirin.hk3gtl.common.item.abyss.AbyssCircuitItems;
 import com.sirin.hk3gtl.common.item.abyss.AbyssFunctionalItems;
@@ -98,6 +102,7 @@ public class Hk3EventManagerImpl {
     private static void checkMilestoneEvents(ServerPlayer player) {
         CompoundTag data = player.getPersistentData();
         Inventory inv = player.getInventory();
+        int circuits = detectVoltageCircuits(inv, Hk3GazeAeInventory.get(player));
 
         // E-MS-001: 崩坏能时代开启 — 首次获得崩坏能结晶
         if (!Hk3EventService.isEventMarked(data, "E-MS-001")
@@ -119,7 +124,7 @@ public class Hk3EventManagerImpl {
 
         // E-MS-003: 海渊突破 — 首次获得海渊I电路（仅里程碑与凝视，不再传送虚数维度）
         if (!Hk3EventService.isEventMarked(data, "E-MS-003")
-                && inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HBV.get())) {
+                && (circuits & (1 << 0)) != 0) {
             if (Hk3EventService.tryTriggerFirstTime(player, "E-MS-003", "hk3gtl.event.ms003")) {
                 Hk3GazeManager.addGazeOnce(player, 50, "milestone:E-MS-003");
             }
@@ -127,55 +132,55 @@ public class Hk3EventManagerImpl {
 
         // E-MS-004: 深海征服 — 首次获得海渊IV电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-004")
-                && inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HDV.get())) {
+                && (circuits & (1 << 3)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-004", "hk3gtl.event.ms004");
         }
 
         // E-MS-005: 虚数觉醒 — 首次获得虚数I电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-005")
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QSV.get())) {
+                && (circuits & (1 << 4)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-005", "hk3gtl.event.ms005");
         }
 
         // E-MS-006仅记录电路里程碑，不作为终审工程或个人资格。
         if (!Hk3EventService.isEventMarked(data, "E-MS-006")
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QAV.get())) {
+                && (circuits & (1 << 7)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-006", "hk3gtl.event.ms006");
         }
 
         // E-MS-007: 量子跃迁 — 首次获得量子I电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-007")
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IMV.get())) {
+                && (circuits & (1 << 8)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-007", "hk3gtl.event.ms007");
         }
 
         // E-MS-009: 量子极限 — 首次获得量子IV电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-009")
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IWV.get())) {
+                && (circuits & (1 << 11)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-009", "hk3gtl.event.ms009");
         }
 
         // E-MS-010: 终焉降临 — 首次获得终焉I电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-010")
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_WFV.get())) {
+                && (circuits & (1 << 12)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-010", "hk3gtl.event.ms010");
         }
 
         // E-MS-012: 终焉极限 — 首次获得终焉III电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-012")
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CIV.get())) {
+                && (circuits & (1 << 14)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-012", "hk3gtl.event.ms012");
         }
 
         // E-MS-013: 超越极限 — 首次获得终焉IV电路
         if (!Hk3EventService.isEventMarked(data, "E-MS-013")
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CEV.get())) {
+                && (circuits & (1 << 15)) != 0) {
             Hk3EventService.tryTriggerFirstTime(player, "E-MS-013", "hk3gtl.event.ms013");
         }
 
         // E-MS-008/011/014: 由多方块建成触发（见 onMultiblockFormed）
         // E-MS-015: 毕业 — 由毕业系统外部触发
-        checkVoltageTierProgress(player, data, inv);
+        checkVoltageTierProgress(player, data, inv, circuits);
     }
 
     // ═══════════════════════════════════════════
@@ -406,45 +411,46 @@ public class Hk3EventManagerImpl {
         Hk3EventService.tryTriggerFirstTime(player, eventId, langKey);
     }
 
-    private static void checkVoltageTierProgress(ServerPlayer player, CompoundTag data, Inventory inv) {
+    private static void checkVoltageTierProgress(ServerPlayer player, CompoundTag data, Inventory inv, int circuits) {
+        if (circuits == 0) return;
         int previous = data.getInt(VOLTAGE_TIER_TAG);
-        int current = detectVoltageTier(inv);
-        if (current <= previous) {
-            return;
+        int highest = Integer.SIZE - Integer.numberOfLeadingZeros(circuits);
+        if (previous > 0) Hk3GazeJournal.claim(data, "voltage:" + previous);
+        if (highest > previous) data.putInt(VOLTAGE_TIER_TAG, highest);
+        for (int remaining = circuits; remaining != 0; remaining &= remaining - 1) {
+            int tier = Integer.numberOfTrailingZeros(remaining) + 1;
+            Hk3GazeManager.addGazeOnce(player, 30, "voltage:" + tier);
         }
-        data.putInt(VOLTAGE_TIER_TAG, current);
-        Hk3GazeManager.addGazeOnce(player, 30, "voltage:" + current);
-        if (hasAllVoltageCircuits(inv)) {
+        if (highest > previous && hasAllVoltageCircuits(inv)) {
             Hk3EventService.tryTriggerFirstTime(player, "E-EG-028", "hk3gtl.event.eg028");
         }
     }
 
-    private static int detectVoltageTier(Inventory inv) {
-        boolean[] tiers = new boolean[] {
-                inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HBV.get()),
-                inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HCV.get()),
-                inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HRV.get()),
-                inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HDV.get()),
-                inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QSV.get()),
-                inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QCV.get()),
-                inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QEV.get()),
-                inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QAV.get()),
-                inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IMV.get()),
-                inventoryContains(inv, QuantumCircuitItems.CIRCUIT_ICV.get()),
-                inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IRV.get()),
-                inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IWV.get()),
-                inventoryContains(inv, FinalityCircuitItems.CIRCUIT_WFV.get()),
-                inventoryContains(inv, FinalityCircuitItems.CIRCUIT_WSV.get()),
-                inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CIV.get()),
-                inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CEV.get())
+    private static int detectVoltageCircuits(Inventory inv, KeyCounter ae) {
+        Item[] tiers = {
+                AbyssCircuitItems.CIRCUIT_HBV.get(),
+                AbyssCircuitItems.CIRCUIT_HCV.get(),
+                AbyssCircuitItems.CIRCUIT_HRV.get(),
+                AbyssCircuitItems.CIRCUIT_HDV.get(),
+                ImaginaryCircuitItems.CIRCUIT_QSV.get(),
+                ImaginaryCircuitItems.CIRCUIT_QCV.get(),
+                ImaginaryCircuitItems.CIRCUIT_QEV.get(),
+                ImaginaryCircuitItems.CIRCUIT_QAV.get(),
+                QuantumCircuitItems.CIRCUIT_IMV.get(),
+                QuantumCircuitItems.CIRCUIT_ICV.get(),
+                QuantumCircuitItems.CIRCUIT_IRV.get(),
+                QuantumCircuitItems.CIRCUIT_IWV.get(),
+                FinalityCircuitItems.CIRCUIT_WFV.get(),
+                FinalityCircuitItems.CIRCUIT_WSV.get(),
+                FinalityCircuitItems.CIRCUIT_CIV.get(),
+                FinalityCircuitItems.CIRCUIT_CEV.get()
         };
-        int highest = 0;
+        int detected = 0;
         for (int i = 0; i < tiers.length; i++) {
-            if (tiers[i]) {
-                highest = i + 1;
-            }
+            Item circuit = tiers[i];
+            if (inventoryContains(inv, circuit) || ae != null && ae.get(AEItemKey.of(circuit)) > 0) detected |= 1 << i;
         }
-        return highest;
+        return detected;
     }
 
     private static boolean hasAllVoltageCircuits(Inventory inv) {

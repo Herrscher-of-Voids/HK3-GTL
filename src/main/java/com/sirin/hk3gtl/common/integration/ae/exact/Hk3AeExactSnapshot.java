@@ -7,6 +7,7 @@ import appeng.api.networking.crafting.ICraftingSimulationRequester;
 import appeng.api.stacks.AEKey;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import appeng.me.service.CraftingService;
+import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import com.sirin.hk3gtl.common.integration.ae.nexus.crafting.Hk3NexusCrafting;
 import com.sirin.hk3gtl.common.integration.ae.nexus.network.Hk3NexusStock;
 import net.minecraft.world.level.Level;
@@ -63,6 +64,7 @@ public final class Hk3AeExactSnapshot {
         private final Hk3NexusCrafting supplyHost;
         private final Set<AEKey> infiniteKeys = new HashSet<>(), probabilitySources = new HashSet<>();
         private Map<AEKey, BigInteger> overflowStock;
+        private Set<AEKey> supplyKeys;
         private final Hk3ExactPlanner.Limits limits;
         private final Map<AEKey, BigInteger> stock = new LinkedHashMap<>();
         private final Map<IPatternDetails, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> parsed = new LinkedHashMap<>();
@@ -112,7 +114,10 @@ public final class Hk3AeExactSnapshot {
                     if (captureInventory) {
                         long available = storage.extract(key, Long.MAX_VALUE, Actionable.SIMULATE, source);
                         if (available < 0) { rejected = true; break; }
-                        if (supplyHost != null && supplyHost.isInfiniteSource(key)) infiniteKeys.add(key);
+                        if (supplyHost != null) {
+                            if (supplyKeys == null) supplyKeys = Hk3InfiniteSources.collect(storage, source);
+                            if (supplyKeys.contains(key)) infiniteKeys.add(key);
+                        }
                         if (available > 0) {
                             BigInteger count = BigInteger.valueOf(available);
                             if (supplyHost != null && available == Long.MAX_VALUE && !infiniteKeys.contains(key)) {

@@ -2,14 +2,17 @@ package com.sirin.hk3gtl.common.gaze;
 
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
+import dev.ftb.mods.ftbchunks.api.FTBChunksAPI;
+import dev.ftb.mods.ftblibrary.math.ChunkDimPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.fml.ModList;
 import java.util.UUID;
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * 查询已经注册的真实稳定锚；以机器所在维度、研究团队和已扣电工作刻为依据。
+ * 认领地内的研究设施由同维度、同队已供电的稳定锚保护。
  */
 public final class Hk3ResearchSuppression {
     /** 提供者须在实际完成本刻能源扣费后更新时间；强化还须真实RN-JOK与不消耗模块校验。 */
@@ -32,7 +35,7 @@ public final class Hk3ResearchSuppression {
         if (team == null) return 0;
         double highest = 0;
         var registry = SOURCES.get(level);
-        if (registry == null) return 0;
+        if (registry == null || !ModList.get().isLoaded("ftbchunks") || !Claims.owned(level, target, team)) return 0;
         for (var registered : registry.snapshot().entrySet()) {
             var pos = registered.getKey();
             if (!level.hasChunkAt(pos)) continue;
@@ -40,13 +43,23 @@ public final class Hk3ResearchSuppression {
             if (!(be instanceof IMachineBlockEntity holder)
                     || !(holder.getMetaMachine() instanceof Hk3WorkableMultiblockMachine machine)
                     || machine != registered.getValue()
-                    || !(machine instanceof Source source)) continue;
+                    || !(machine instanceof Source source) || !team.equals(machine.getResearchTeamUUID())) continue;
             // 严格本刻扣电：不把上刻仍工作当作本刻有电；执行器应在研究推进前更新供能事实。
             boolean working = machine.isFormed() && machine.getRecipeLogic().isWorkingEnabled()
                     && source.lastPaidTick() == level.getGameTime();
-            highest = Math.max(highest, Hk3GazeRules.suppression(team.equals(machine.getResearchTeamUUID()),
-                    working, source.enhancedSuppression(), pos.distSqr(target)));
+            if (working) highest = Math.max(highest, Hk3GazeRules.suppression(source.enhancedSuppression()));
         }
         return highest;
+    }
+
+    private static final class Claims {
+        private static boolean owned(ServerLevel level, BlockPos pos, UUID teamId) {
+            var api = FTBChunksAPI.api();
+            if (!api.isManagerLoaded()) return false;
+            var claim = api.getManager().getChunk(new ChunkDimPos(level, pos));
+            if (claim == null) return false;
+            var team = claim.getTeamData().getTeam();
+            return teamId.equals(team.isPlayerTeam() ? team.getId() : team.getTeamId());
+        }
     }
 }

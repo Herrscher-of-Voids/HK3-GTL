@@ -51,17 +51,18 @@ public final class Hk3FinaleAdmission {
         return receipt.isEmpty()?Hk3FinaleRequirements.Fact.missing("尚无有效工程验收回执，或原机加载后未通过成型验证")
                 :Hk3FinaleRequirements.Fact.complete(receipt);
     }
-    public static String summary(ServerPlayer p){
+    public static String summary(ServerPlayer p){return summary(p,evaluate(p));}
+    private static String summary(ServerPlayer p,Hk3FinaleRequirements.Evaluation evaluation){
         var text=new StringBuilder("终审准备\n");
         var ledger=Hk3FinaleData.get(p.server).snapshot();
         if(Hk3GraduationData.get(p.serverLevel()).isGraduated(p.getUUID()))text.append("你已通过终审。\n");
-        else if(hasSession(p))text.append("会面进度：").append(ledger.checkpoint(p.getUUID())).append("。使用 /hk3finale resume 继续会面。\n");
+        else if(hasSession(p))text.append("会面进度：").append(ledger.checkpoint(p.getUUID())).append("。可在 W15 主控制器继续会面。\n");
         else if(Hk3BadEndingData.get(p.serverLevel()).getStage(p.getUUID())==Hk3BadEndingData.STAGE_ERASED)text.append("本人坏结局收尾尚未结束；先完成收尾，再重新申请。\n");
-        for(var item:evaluate(p).items()){
+        for(var item:evaluation.items()){
             text.append(switch(item.state()){case COMPLETE->"[已完成] ";case MISSING->"[未完成] ";case WAITING->"[尚未开放] ";});
             text.append(item.requirement().label());if(!item.detail().isEmpty())text.append("：").append(item.detail());text.append('\n');
         }
-        return text.append("\n查询：/hk3finale status；申请：/hk3finale apply；继续会面：/hk3finale resume。").toString();
+        return text.append("\n在 W15 主控制器的「结构与专用功能」页，点击「核验资格并进入终审」。").toString();
     }
     public static boolean hasSession(ServerPlayer p){
         var ledger=Hk3FinaleData.get(p.server).snapshot();var bad=Hk3BadEndingData.get(p.serverLevel());
@@ -89,7 +90,7 @@ public final class Hk3FinaleAdmission {
         if(DialogueSessionManager.hasActiveDialogue(p.getUUID()))return message(p,"请先结束当前对话，再申请终审。",0);
         var bad=Hk3BadEndingData.get(p.serverLevel());
         if(bad.getStage(p.getUUID())==Hk3BadEndingData.STAGE_ERASED)return message(p,"请先完成坏结局收尾；历史将保留。",0);
-        var result=evaluate(p);if(!result.ready())return message(p,summary(p),0);
+        var result=evaluate(p);if(!result.ready())return message(p,summary(p,result),0);
         var level=p.server.getLevel(Hk3Dimensions.IMAGINARY);if(level==null)return message(p,"终审维度不可用，未创建申请。",0);
         com.sirin.hk3gtl.common.entity.VoidQueenSirinEntity.ensurePlatformAndEntity(level);
         UUID meeting=bad.beginQualifiedEncounter(p.getUUID(),result);
@@ -111,6 +112,7 @@ public final class Hk3FinaleAdmission {
         if(com.sirin.hk3gtl.common.badending.SirinBadEndingManager.isCinematicBusy())return message(p,"演出正在进行，稍后可恢复本次会面。",0);
         if(p.level()!=level){
             com.sirin.hk3gtl.common.entity.VoidQueenSirinEntity.ensurePlatformAndEntity(level);
+            p.closeContainer();
             p.teleportTo(level,Hk3Dimensions.SPAWN_X+0.5,Hk3Dimensions.SPAWN_Y,Hk3Dimensions.SPAWN_Z+0.5,0,0);
             if(p.level()!=level)return message(p,"传送未完成，保留记录，可稍后恢复。",0);
             Hk3FinalePlayerMode.enter(p);
