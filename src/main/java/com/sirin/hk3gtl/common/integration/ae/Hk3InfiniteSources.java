@@ -4,9 +4,11 @@ import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.storage.MEStorage;
+import org.gtlcore.gtlcore.integration.ae2.storage.CircuitInfinityCellInventory;
 import org.gtlcore.gtlcore.integration.ae2.throughput.ThroughputStorageView;
 import org.gtlcore.gtlcore.mixin.ae2.storage.MEInventoryHandlerDisplayAccessor;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -25,9 +27,7 @@ public final class Hk3InfiniteSources {
         if (known != null) return known;
         var keys = new HashSet<AEKey>();
         visited.put(storage, keys);
-        String type = storage.getClass().getName();
-        if (type.equals("appeng.me.cells.CreativeCellInventory")
-                || type.equals("com.glodblock.github.extendedae.common.inventory.InfinityCellInventory")) {
+        if (isInfiniteCell(storage)) {
             keys.addAll(storage.getAvailableStacks().keySet());
             keys.removeIf(key -> storage.extract(key, 1, Actionable.SIMULATE, source) != 1);
         } else if (storage instanceof ThroughputStorageView view) {
@@ -40,5 +40,30 @@ public final class Hk3InfiniteSources {
                 keys.removeIf(key -> !filter.gtlcore$canDisplay(key));
         }
         return keys;
+    }
+
+    public static boolean contains(MEStorage storage, AEKey key, IActionSource source) {
+        return contains(storage, key, source, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static boolean contains(MEStorage storage, AEKey key, IActionSource source, Set<MEStorage> visited) {
+        if (!visited.add(storage)) return false;
+        if (storage instanceof MEInventoryHandlerDisplayAccessor filter
+                && (!filter.gtlcore$allowsDisplayExtraction()
+                || (filter.gtlcore$filtersDisplayExtraction() || filter.gtlcore$filtersDisplayContents())
+                && !filter.gtlcore$canDisplay(key))) return false;
+        if (isInfiniteCell(storage)) return storage.extract(key, 1, Actionable.SIMULATE, source) == 1;
+        if (storage instanceof ThroughputStorageView view)
+            for (var child : view.gtlcore$getChildStorages())
+                if (contains(child, key, source, visited)) return true;
+        return false;
+    }
+
+    private static boolean isInfiniteCell(MEStorage storage) {
+        return storage instanceof CircuitInfinityCellInventory || switch (storage.getClass().getName()) {
+            case "appeng.me.cells.CreativeCellInventory",
+                 "com.glodblock.github.extendedae.common.inventory.InfinityCellInventory" -> true;
+            default -> false;
+        };
     }
 }

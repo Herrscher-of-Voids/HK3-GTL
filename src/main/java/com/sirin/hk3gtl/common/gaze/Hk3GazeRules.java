@@ -14,9 +14,7 @@ public final class Hk3GazeRules {
     public static int add(int current, int delta, int maximum) {
         return (int) Math.max(0L, Math.min((long) maximum, (long) current + delta));
     }
-    public static double suppression(boolean sameTeam, boolean working, boolean enhanced, double distanceSquared) {
-        int radius = enhanced ? 128 : 64;
-        return sameTeam && working && Double.isFinite(distanceSquared) && distanceSquared >= 0
-                && distanceSquared <= (double) radius * radius ? (enhanced ? .75 : .5) : 0;
+    public static double suppression(boolean enhanced) {
+        return enhanced ? .75 : .5;
     }
 }

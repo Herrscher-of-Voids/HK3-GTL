@@ -25,6 +25,7 @@ import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.me.service.CraftingService;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
+import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactBoundPattern;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactCpuCapacity;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactCpuTracker;
@@ -439,7 +440,8 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
             this.routeBudget = routeBudget;
             expand = previous != null;
             stock = expand ? previous.stock : new LinkedHashMap<>();
-            infiniteKeys = expand ? previous.infiniteKeys : new LinkedHashSet<>();
+            infiniteKeys = expand ? previous.infiniteKeys
+                    : Hk3InfiniteSources.collect(grid().getStorageService().getInventory(), stockSource);
             enqueue(job.target);
         }
 
@@ -506,10 +508,7 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
         }
 
         private BigInteger readStock(AEKey resource) {
-            if (infinite.test(resource)) {
-                infiniteKeys.add(resource);
-                return MAX_NATIVE_STOCK;
-            }
+            if (infiniteKeys.contains(resource)) return MAX_NATIVE_STOCK;
             var simulated = available(resource, stockSource);
             if (!simulated.equals(MAX_NATIVE_STOCK)) return simulated;
             if (overflowStock == null) overflowStock = Hk3NexusStock.snapshot(grid());

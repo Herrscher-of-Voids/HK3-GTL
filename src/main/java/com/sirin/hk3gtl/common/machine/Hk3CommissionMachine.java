@@ -9,10 +9,13 @@ import com.lowdragmc.lowdraglib.gui.widget.ButtonWidget;
 import com.lowdragmc.lowdraglib.gui.widget.LabelWidget;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
+import com.sirin.hk3gtl.common.finale.Hk3FinaleAdmission;
 import com.sirin.hk3gtl.common.machine.wonder.Hk3WonderManagementPage;
 import com.sirin.hk3gtl.common.multiblock.build.Hk3UniversalTerminalBuilder;
 import com.sirin.hk3gtl.common.multiblock.loading.Hk3MultiblockLoading;
+import com.sirin.hk3gtl.common.research.Hk3ResearchTeams;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import java.util.List;
@@ -63,7 +66,8 @@ public abstract class Hk3CommissionMachine extends com.sirin.hk3gtl.common.machi
         text.add(Component.literal(status));
     }
     private Widget createManagementWidget(Player player){
-        var group=new WidgetGroup(0,0,330,185);
+        boolean finale=researchRole().equals("W15");
+        var group=new WidgetGroup(0,0,330,finale?221:185);
         group.addWidget(new LabelWidget(8,8,commissionTitle()));
         group.addWidget(new LabelWidget(8,27,"GTL原生成型检测 · 正式生产与创造调试"));
         group.addWidget(new LabelWidget(8,47,()->status));
@@ -75,7 +79,20 @@ public abstract class Hk3CommissionMachine extends com.sirin.hk3gtl.common.machi
         group.addWidget(button(8,127,314,"启动／暂停创造调试",()->toggleCommission(player)));
         group.addWidget(button(8,151,314,"启停正式生产",()->getRecipeLogic().setWorkingEnabled(!getRecipeLogic().isWorkingEnabled())));
         group.addWidget(new LabelWidget(8,176,()->"生产："+(getRecipeLogic().isActive()?"运行中":getRecipeLogic().isWorkingEnabled()?"等待物料、供能或许可":"已暂停")));
+        if(finale)group.addWidget(button(8,193,314,"hk3gtl.w15.finale.enter",()->enterFinale((ServerPlayer)player)));
         return group;
+    }
+    private void enterFinale(ServerPlayer player){
+        if(!Hk3ResearchTeams.scope(player.server,player.getUUID()).equals(getResearchTeamUUID())){
+            player.sendSystemMessage(Component.translatable("hk3gtl.w15.finale.wrong_team"));
+            return;
+        }
+        if(!isFormed()){
+            player.sendSystemMessage(Component.translatable("hk3gtl.w15.finale.unformed"));
+            return;
+        }
+        if(Hk3FinaleAdmission.hasSession(player))Hk3FinaleAdmission.resume(player);
+        else Hk3FinaleAdmission.apply(player);
     }
     private ButtonWidget button(int x,int y,int width,String label,Runnable action){
         return new ButtonWidget(x,y,width,20,new GuiTextureGroup(GuiTextures.BUTTON,new TextTexture(label)),click->{if(!click.isRemote)action.run();});

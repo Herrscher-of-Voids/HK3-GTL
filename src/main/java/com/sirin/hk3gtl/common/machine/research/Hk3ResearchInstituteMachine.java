@@ -21,8 +21,6 @@ import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PowerPorts;
 import com.sirin.hk3gtl.common.research.*;
-import com.sirin.hk3gtl.common.gaze.Hk3GazeManager;
-import com.sirin.hk3gtl.common.constants.Hk3Values;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -37,7 +35,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import java.math.BigInteger;
 import java.util.List;
 
-/** 实体ERM逐课题付费；W13请求接双边授权服务，仅真实母机可供能。 */
+/** 侵蚀模块加速正式课题；W13 服务由实际运行的母机供能。 */
 public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMachine {
     private static final ManagedFieldHolder FIELDS = new ManagedFieldHolder(
             Hk3ResearchInstituteMachine.class, HK3_MANAGED_FIELD_HOLDER);
@@ -45,7 +43,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
     @Persisted private final ItemStackTransfer erosionModule;
     @Persisted private boolean erosionEnabled;
     @Persisted private java.util.UUID researchServiceId = java.util.UUID.randomUUID();
-    private boolean erosionActive, erosionPowerLimited;
+    private boolean erosionActive;
     private Hk3EnergyTick researchRefund;
     private long researchPowerTick=Long.MIN_VALUE;
     private BigInteger researchPowerUsed=BigInteger.ZERO;
@@ -102,7 +100,6 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
 
     private void researchTick() {
         erosionActive = false;
-        erosionPowerLimited = false;
         if (!Hk3ResearchSettings.enabled()) return;
         if (isInValid() || !isFormed() || !getRecipeLogic().isWorkingEnabled() || getOwnerUUID()==null || getLevel().getServer()==null) return;
         if (researchRefund == null) researchRefund=Hk3RefundJournal.resume(this);
@@ -130,40 +127,36 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
         double gaze=Hk3ResearchTeams.gaze(server,scope);
         double suppression=suppression();
         boolean researched=data.completed(scope,"RN-ERM");
-        long base=job.quote().eut();
+        var cost=BigInteger.valueOf(job.quote().eut());
         var ports=Hk3PowerPorts.of(getRecipeLogic());
         long tick=server.overworld().getGameTime();
         if (researchPowerTick!=tick) {
             researchPowerTick=tick;
             researchPowerUsed=BigInteger.ZERO;
         }
-        long available=Hk3PortPayment.available(ports)
-                .min(Hk3PortPayment.power(ports).subtract(researchPowerUsed).max(BigInteger.ZERO))
-                .min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
-        int eligible=Hk3ErosionResearch.eligibleModules(lab,researched,installedModules(),erosionEnabled,
+        boolean canPay=Hk3PortPayment.availablePower(ports)
+                .min(Hk3PortPayment.power(ports).subtract(researchPowerUsed)).compareTo(cost)>=0;
+        int modules=Hk3ErosionResearch.eligibleModules(lab,researched,installedModules(),erosionEnabled,
                 job.quote().topic(),wonder);
-        int powered=Hk3ErosionResearch.poweredModules(eligible,base,available);
-        long cost=Hk3ErosionResearch.cost(base,powered);
-        double speed=Hk3ResearchMath.speed(lab,gaze,suppression,powered,wonder);
-        if (powered < eligible && !online.isEmpty() && job.progress()<job.quote().ticks()) erosionPowerLimited=true;
+        double speed=Hk3ResearchMath.speed(lab,gaze,suppression,modules,wonder);
         boolean[] energyPaid={false};
         var payment=Hk3RefundJournal.open(this);
         Hk3ResearchWorkQueue.Outcome result;
         try {
             result=data.advanceResearch(scope, job.quote().topic(), facility(), tick,
                     true, !online.isEmpty(), speed, () -> {
-                        energyPaid[0]=available>=cost && Hk3PortPayment.pay(ports,BigInteger.valueOf(cost),payment);
+                        energyPaid[0]=canPay && Hk3PortPayment.pay(ports,cost,payment);
                         return energyPaid[0];
                     });
         } finally {
-            if (energyPaid[0]) researchPowerUsed=researchPowerUsed.add(BigInteger.valueOf(cost));
+            if (energyPaid[0]) researchPowerUsed=researchPowerUsed.add(cost);
             if (!payment.finish(energyPaid[0])) researchRefund=payment;
             if (energyPaid[0]) advanced.run();
         }
-        if (powered > 0 && energyPaid[0]) erosionActive=true;
+        if (modules > 0 && energyPaid[0]) erosionActive=true;
         var experiment=com.sirin.hk3gtl.common.research.Hk3LabExperimentRules.get(job.quote().topic());
         if(result==Hk3ResearchWorkQueue.Outcome.PAUSED&&experiment!=null&&job.progress()>0
-                &&job.progress()<job.quote().ticks()&&!online.isEmpty()&&available<cost)
+                &&job.progress()<job.quote().ticks()&&!online.isEmpty()&&!canPay)
             com.sirin.hk3gtl.common.easter.Hk3EggResearchScenes.paused(server,
                     Hk3ResearchData.payer(scope,job.quote()),job,experiment.research());
         if(lab>1&&energyPaid[0]&&speed<=Hk3ResearchMath.speed(lab,com.sirin.hk3gtl.common.constants.Hk3Constants.GAZE_MAX,0,false,false)){
@@ -237,7 +230,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
             view.putBoolean("ermAllowed",allowed);
             view.putBoolean("ermEnabled",erosionEnabled);
             view.putString("ermState",!allowed?"locked":installed==0?"missing":!erosionEnabled?"off"
-                    :erosionPowerLimited?"power":erosionActive?"active":"idle");
+                    :erosionActive?"active":"idle");
             view.putString("w13State",Hk3W13ResearchService.status(Hk3ResearchInstituteMachine.this));
             view.putString("selected", selected);
             if (selected.equals(Hk3ResearchData.CORE_RESEARCH)) {
@@ -410,7 +403,6 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
                 return;
             }
             erosionActive=false;
-            erosionPowerLimited=false;
             markDirty();
             server.inventoryMenu.broadcastChanges();
         }

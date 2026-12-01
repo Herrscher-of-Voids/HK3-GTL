@@ -7,7 +7,6 @@ import appeng.api.storage.IStorageMounts;
 import appeng.api.storage.StorageCells;
 import appeng.api.storage.cells.StorageCell;
 import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -20,8 +19,8 @@ import java.util.List;
 import java.util.function.IntSupplier;
 
 final class Hk3NexusCells {
-    private record Cell(ItemStack stack, StorageCell inventory, boolean infinite) {}
-    private static final Cell EMPTY = new Cell(ItemStack.EMPTY, null, false);
+    private record Cell(ItemStack stack, StorageCell inventory) {}
+    private static final Cell EMPTY = new Cell(ItemStack.EMPTY, null);
     private final List<Cell> cells = new ArrayList<>();
     private final Runnable changed;
     private final Runnable remount;
@@ -70,20 +69,11 @@ final class Hk3NexusCells {
     }
 
     private Cell create(ItemStack stack) {
-        var id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        boolean infinite = id.equals("expatternprovider:infinity_cell")
-                || id.equals("ae2:creative_item_cell") || id.equals("ae2:creative_fluid_cell");
-        return new Cell(stack, StorageCells.getCellInventory(stack, changed::run), infinite);
+        return new Cell(stack, StorageCells.getCellInventory(stack, changed::run));
     }
 
     void mount(IStorageMounts mounts) {
         for (var cell : cells) if (!cell.stack.isEmpty()) mounts.mount(cell.inventory);
-    }
-
-    boolean infinite(AEKey key, IActionSource source) {
-        for (var cell : cells)
-            if (cell.infinite && cell.inventory.extract(key, 1, Actionable.SIMULATE, source) == 1) return true;
-        return false;
     }
 
     BigInteger stored(AEKey key) {
