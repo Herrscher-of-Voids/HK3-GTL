@@ -291,6 +291,11 @@ final class Hk3NexusJob {
             ready = ready.min(available.divide(entry.getValue()));
             perPush = perPush.min(BigInteger.valueOf(Long.MAX_VALUE).divide(entry.getValue()));
         }
+        if (materialList && effective.outputs.size() == 1 && effective.outputs.containsKey(target)) {
+            decrement(part, ready);
+            host.changed();
+            return ready;
+        }
         for (BigInteger amount : effective.outputs.values())
             perPush = perPush.min(BigInteger.valueOf(Long.MAX_VALUE).divide(amount));
         BigInteger dispatched = BigInteger.ZERO;
