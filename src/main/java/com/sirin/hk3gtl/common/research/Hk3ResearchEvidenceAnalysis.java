@@ -28,7 +28,8 @@ public final class Hk3ResearchEvidenceAnalysis {
             case VERIFY -> data.hasProcessFact(team, "bounded_computation_result");
             case LAB_FOUR -> (!com.sirin.hk3gtl.common.config.Hk3ResearchSettings.enabled()
                     || data.hasProcessFact(team, "lab_four_operation")) && data.hasProcessFact(team, "three_domains");
-            case CROSS_ORDER -> data.hasProcessFact(team, "cross_machine_handoff") && data.hasProcessFact(team, "manual_dispatch");
+            case CROSS_ORDER -> data.hasProcessFact(team, Hk3DispatchResearch.HANDOFF)
+                    && data.hasProcessFact(team, Hk3DispatchResearch.SINGLE);
             default -> Hk3ContradictionRetest.ready(data, team, plan);
         };
     }
@@ -87,7 +88,11 @@ public final class Hk3ResearchEvidenceAnalysis {
                 receipt.put("Domains", data.processFactReceipt(team, "three_domains"));
                 data.recordProcessFact(team, "lab_four_interface", receipt);
             }
-            case CROSS_ORDER -> Hk3CrossMachineOrders.verified(data, team, receipt);
+            case CROSS_ORDER -> {
+                receipt.put("Handoff", data.processFactReceipt(team, Hk3DispatchResearch.HANDOFF));
+                receipt.put("Dispatch", data.processFactReceipt(team, Hk3DispatchResearch.SINGLE));
+                data.recordProcessFact(team, "cross_machine_order", receipt);
+            }
             default -> Hk3ContradictionRetest.settled(data, team, plan, receipt);
         }
     }

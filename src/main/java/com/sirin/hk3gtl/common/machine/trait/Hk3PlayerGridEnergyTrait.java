@@ -142,11 +142,14 @@ public class Hk3PlayerGridEnergyTrait extends NotifiableRecipeHandlerTrait<Long>
                 delta -> changeForTick(owner, delta));
     }
 
+    public BigInteger getEnergyStoredBig() {
+        UUID owner = owner();
+        return owner == null ? BigInteger.ZERO : WirelessEnergyManager.getUserEU(owner);
+    }
+
     @Override
     public long getEnergyStored() {
-        UUID owner = owner();
-        if (owner == null) return 0;
-        return Hk3GridEnergyPayment.visibleBalance(WirelessEnergyManager.getUserEU(owner));
+        return Hk3GridEnergyPayment.visibleBalance(getEnergyStoredBig());
     }
 
     @Override

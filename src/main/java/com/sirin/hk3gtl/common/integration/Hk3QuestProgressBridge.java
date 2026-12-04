@@ -3,6 +3,7 @@ package com.sirin.hk3gtl.common.integration;
 import com.sirin.hk3gtl.common.research.*;
 import com.sirin.hk3gtl.common.review.*;
 import com.sirin.hk3gtl.common.civ.Hk3CivilizationData;
+import com.sirin.hk3gtl.common.communication.Hk3TeamContactData;
 import com.sirin.hk3gtl.common.dimension.Hk3GraduationData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,7 +32,12 @@ public final class Hk3QuestProgressBridge {
         for(var player:server.getPlayerList().getPlayers())try{
             var scope=Hk3ResearchTeams.scope(server,player.getUUID());
             var f=snapshots.computeIfAbsent(scope,id->facts(server,id));
-            f=new Hk3QuestCatalog.Facts(f.research(),f.civilization(),f.firstReview(),f.secondReview(),Hk3GraduationData.get(server.overworld()).isGraduated(player.getUUID()),f.processes(),Hk3QuestEvents.playerEvents(server,player.getUUID()));
+            var playerEvents=Hk3QuestEvents.playerEvents(server,player.getUUID());
+            if(Hk3TeamContactData.get(server).hasRead(scope,player.getUUID())){
+                playerEvents=new HashSet<>(playerEvents);
+                playerEvents.add("otto_first_contact_read");
+            }
+            f=new Hk3QuestCatalog.Facts(f.research(),f.civilization(),f.firstReview(),f.secondReview(),Hk3GraduationData.get(server.overworld()).isGraduated(player.getUUID()),f.processes(),playerEvents);
             Hk3GuideAdvancements.sync(player,f);
             if(ModList.get().isLoaded("ftbquests"))Ftb.sync(player,scope,f,ftbTeams);
         }catch(RuntimeException ex){

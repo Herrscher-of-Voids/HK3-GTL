@@ -26,6 +26,7 @@ public final class Hk3NexusNativeMenus {
     public interface Confirm {
         void hk3gtl$planAmount(AEKey target, BigInteger amount, CalculationStrategy strategy);
         String hk3gtl$probabilityHint();
+        String hk3gtl$planningFailure();
         void hk3gtl$startProbability(String attempts);
     }
 }

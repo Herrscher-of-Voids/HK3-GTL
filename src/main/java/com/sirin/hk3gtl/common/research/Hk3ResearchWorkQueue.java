@@ -124,15 +124,21 @@ public final class Hk3ResearchWorkQueue {
     }
 
     public java.util.List<Snapshot> active(UUID owner, String facility) {
-        return jobs.entrySet().stream().filter(e -> e.getKey().owner().equals(owner)
-                && e.getValue().quote.facility().equals(facility))
-                .map(e -> e.getValue().snapshot()).toList();
+        if (jobs.isEmpty()) return java.util.List.of();
+        java.util.ArrayList<Snapshot> result = null;
+        for (var e : jobs.entrySet()) {
+            if (e.getKey().owner().equals(owner) && e.getValue().quote.facility().equals(facility)) {
+                if (result == null) result = new java.util.ArrayList<>();
+                result.add(e.getValue().snapshot());
+            }
+        }
+        return result == null ? java.util.List.of() : result;
     }
 
     /** 固定插入顺序序列化，费用/进度/最后tick一并保存；不读墙钟。 / Serialize receipts, progress and tick in insertion order, never wall-clock time. */
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 1);
+        tag.putInt("Version", 2);
         tag.putLong("NextOrder", nextOrder);
         ListTag list = new ListTag();
         jobs.forEach((key, job) -> {
@@ -151,7 +157,8 @@ public final class Hk3ResearchWorkQueue {
     }
 
     public static Hk3ResearchWorkQueue load(CompoundTag tag) {
-        if (!tag.contains("Version", Tag.TAG_INT) || tag.getInt("Version") != 1
+        int version = tag.getInt("Version");
+        if (!tag.contains("Version", Tag.TAG_INT) || (version != 1 && version != 2)
                 || !tag.contains("Jobs", Tag.TAG_LIST)) throw new IllegalArgumentException("Invalid research queue format");
         ListTag list = tag.getList("Jobs", Tag.TAG_COMPOUND);
         if (list.size() != ((ListTag) tag.get("Jobs")).size()) throw new IllegalArgumentException("Invalid job list");
@@ -164,12 +171,17 @@ public final class Hk3ResearchWorkQueue {
             requireType(item, "Paid", Tag.TAG_COMPOUND);
             if (!item.hasUUID("Owner")) throw new IllegalArgumentException("Missing research owner");
             UUID owner = item.getUUID("Owner");
+            long oldTicks = item.getLong("Ticks");
+            long ticks = version == 1 ? (oldTicks + 9) / 10 : oldTicks;
             Quote q = new Quote(item.getString("Topic"), item.getString("Facility"), item.getInt("Lab"),
-                    item.getLong("Ticks"), item.getLong("EUt"), item.getString("Payment"), item.getCompound("Paid"));
+                    ticks, item.getLong("EUt"), item.getString("Payment"), item.getCompound("Paid"));
             long order = item.contains("Order", Tag.TAG_LONG) ? item.getLong("Order") : i;
             UUID id = item.hasUUID("Id") ? item.getUUID("Id") : UUID.nameUUIDFromBytes(
                     (owner + "/" + q.topic() + "/" + q.facility()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            Job job = new Job(q, order, id); job.progress = item.getDouble("Progress"); job.lastTick = item.getLong("LastTick");
+            Job job = new Job(q, order, id);
+            double progress = item.getDouble("Progress");
+            job.progress = version == 1 ? (progress / oldTicks) * ticks : progress;
+            job.lastTick = item.getLong("LastTick");
             result.nextOrder = Math.max(result.nextOrder, order + 1);
             if (!Double.isFinite(job.progress) || job.progress < 0 || job.progress > q.ticks()
                     || (job.lastTick < 0 && job.lastTick != Long.MIN_VALUE)) throw new IllegalArgumentException("Invalid research progress");

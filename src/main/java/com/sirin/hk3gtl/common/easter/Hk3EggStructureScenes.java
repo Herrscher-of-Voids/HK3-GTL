@@ -38,6 +38,7 @@ public final class Hk3EggStructureScenes {
     }
     @SubscribeEvent public static void dismantled(TickEvent.ServerTickEvent e){
         if(e.phase!=TickEvent.Phase.END)return;
+        if(!MINED.isEmpty()){
         var mined=MINED.iterator();
         while(mined.hasNext()){
             var broken=mined.next();if(broken.player().server!=e.getServer())continue;mined.remove();
@@ -45,6 +46,8 @@ public final class Hk3EggStructureScenes {
             if(!event.isCanceled()&&level.hasChunkAt(event.getPos())&&!level.getBlockState(event.getPos()).equals(event.getState()))
                 Hk3EggRuntime.observe(p,"seed_sea_block_mined",java.util.Map.of("allowed","true","ordinary_block","true","changed","true"));
         }
+        }
+        if(DISMANTLED.isEmpty())return;
         var pending=DISMANTLED.get(e.getServer());if(pending==null)return;
         var iterator=pending.iterator();long now=e.getServer().overworld().getGameTime();
         while(iterator.hasNext()){

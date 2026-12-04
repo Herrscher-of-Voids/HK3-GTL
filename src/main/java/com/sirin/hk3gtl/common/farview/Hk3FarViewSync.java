@@ -44,7 +44,10 @@ public final class Hk3FarViewSync {
     }
     @SubscribeEvent public static void worldTick(TickEvent.LevelTickEvent event) {
         if(event.phase!=TickEvent.Phase.END||!(event.level instanceof ServerLevel level))return;
-        if(WATCHES.isEmpty()||level.players().stream().noneMatch(player->WATCHES.containsKey(player.getUUID())))return;
+        if(WATCHES.isEmpty())return;
+        boolean anyWatcher=false;
+        for(var player:level.players())if(WATCHES.containsKey(player.getUUID())){anyWatcher=true;break;}
+        if(!anyWatcher)return;
         var data=Hk3FarViewData.get(level);
         data.refresh(level);
         if(level.getServer().getTickCount()%2!=0)return;

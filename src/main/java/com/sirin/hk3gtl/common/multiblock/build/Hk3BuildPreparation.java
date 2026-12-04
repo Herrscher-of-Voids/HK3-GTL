@@ -26,15 +26,16 @@ final class Hk3BuildPreparation implements AutoCloseable {
         Throwable failure = null;
         try {
             boolean ready = false;
+            int step = 0;
             while (!ready) {
-                checkCancelled();
+                if ((step++ & 4095) == 0) checkCancelled();
                 ready = prepare.getAsBoolean();
                 decoded++;
             }
             checkCancelled();
             sorting = true;
             order = factory.get();
-            while (!order.step()) checkCancelled();
+            order.buildAll(this::checkCancelled);
             checkCancelled();
         } catch (Throwable error) { failure = error; }
         finally {

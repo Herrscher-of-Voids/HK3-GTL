@@ -1,6 +1,7 @@
 package com.sirin.hk3gtl.common.overview;
 
 import com.sirin.hk3gtl.common.util.Hk3SavedDataGuard;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -9,6 +10,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * 保存按团队隔离的机器实例索引；索引不含库存、个人能源或研究成果。
@@ -50,7 +52,16 @@ public final class Hk3MachineOverviewData extends SavedData {
     }
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+    private final Map<String, Long2ObjectOpenHashMap<Entry>> byPos = new HashMap<>();
     private final ArrayDeque<UUID> refreshQueue = new ArrayDeque<>();
+    private static final Pattern ID_PATTERN = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    private static final Pattern FILTER_PATTERN = Pattern.compile("[a-z0-9_.-]{1,64}");
+    private static volatile MinecraftServer cachedServer;
+    private static volatile Hk3MachineOverviewData cachedData;
+
+    public static void clearCache(MinecraftServer server) {
+        if (cachedServer == server) { cachedServer = null; cachedData = null; }
+    }
     private static final Comparator<Entry> ORDER = Comparator.comparing((Entry e) -> e.descriptor().registryId())
             .thenComparing(Entry::dimension).thenComparingLong(Entry::position);
     private static final class TeamIndex {
@@ -66,21 +77,39 @@ public final class Hk3MachineOverviewData extends SavedData {
             team.rows.remove(old);
             team.modules.compute(old.descriptor().module(), (module, count) -> count == 1 ? null : count - 1);
             if (team.rows.isEmpty()) teams.remove(old.team());
+            if (next == null) {
+                var map = byPos.get(old.dimension());
+                if (map != null) {
+                    map.remove(old.position());
+                    if (map.isEmpty()) byPos.remove(old.dimension());
+                }
+            }
         }
         if (next != null) {
             TeamIndex team = teams.computeIfAbsent(next.team(), ignored -> new TeamIndex());
             team.rows.add(next);
             team.modules.merge(next.descriptor().module(), 1, Integer::sum);
+            byPos.computeIfAbsent(next.dimension(), ignored -> new Long2ObjectOpenHashMap<>()).put(next.position(), next);
         }
     }
     public static Hk3MachineOverviewData get(MinecraftServer server) {
-        return Hk3SavedDataGuard.get(server, "hk3gtl_machine_overview", Hk3MachineOverviewData::load, Hk3MachineOverviewData::new);
+        if (server == cachedServer && server.isSameThread()) {
+            var data = cachedData;
+            if (data != null) return data;
+        }
+        var data = Hk3SavedDataGuard.get(server, "hk3gtl_machine_overview", Hk3MachineOverviewData::load, Hk3MachineOverviewData::new);
+        cachedData = data;
+        cachedServer = server;
+        return data;
     }
     public static UUID identity(String dimension, long position) {
         requireId(dimension);
         return UUID.nameUUIDFromBytes((dimension + "@" + position).getBytes(StandardCharsets.UTF_8));
     }
-    public synchronized Entry entry(String dimension, long position) { return entries.get(identity(dimension, position)); }
+    public synchronized Entry entry(String dimension, long position) {
+        var map = byPos.get(dimension);
+        return map == null ? null : map.get(position);
+    }
     public synchronized Entry visible(UUID team, UUID id) {
         Entry row = entries.get(id); return row != null && row.team().equals(team) ? row : null;
     }
@@ -97,7 +126,10 @@ public final class Hk3MachineOverviewData extends SavedData {
     }
     public synchronized boolean observe(String dimension, long position, Descriptor descriptor, Observation observation, long tick) {
         Entry old = entry(dimension, position);
-        return old != null && register(old.team(), dimension, position, descriptor, observation, tick, false);
+        if (old == null) return false;
+        Entry next = new Entry(old.id(), old.team(), dimension, position, descriptor, observation, tick, true);
+        if (!next.equals(old)) { index(old, next); entries.put(old.id(), next); setDirty(); }
+        return true;
     }
     public synchronized void unloaded(String dimension, long position) {
         Entry old = entry(dimension, position);
@@ -107,12 +139,14 @@ public final class Hk3MachineOverviewData extends SavedData {
         setDirty();
     }
     public synchronized void remove(String dimension, long position) {
-        UUID id = identity(dimension, position);
+        Entry existing = entry(dimension, position);
+        if (existing == null) return;
+        UUID id = existing.id();
         Entry old = entries.remove(id);
         if (old != null) { index(old, null); refreshQueue.remove(id); setDirty(); }
     }
     public static boolean validFilter(String filter) {
-        return filter != null && (filter.equals("all") || filter.matches("[a-z0-9_.-]{1,64}"));
+        return filter != null && (filter.equals("all") || FILTER_PATTERN.matcher(filter).matches());
     }
     public static boolean matches(Entry entry, String filter) {
         return filter.equals("all") || entry.descriptor().module().equals(filter) || entry.state().key().equals(filter);
@@ -192,7 +226,7 @@ public final class Hk3MachineOverviewData extends SavedData {
         return data;
     }
     private static void requireId(String id) {
-        if (id == null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || id.length() > 256)
+        if (id == null || id.length() > 256 || !ID_PATTERN.matcher(id).matches())
             throw new IllegalArgumentException("机器总览注册标识错误");
     }
     private static void requireText(String value, int limit) {

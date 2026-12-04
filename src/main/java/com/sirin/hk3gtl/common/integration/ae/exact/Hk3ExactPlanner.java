@@ -57,12 +57,42 @@ public final class Hk3ExactPlanner {
 
     /** 每批逻辑成本由适配器定义，不代表完整AE字节公式。 */
     public record Recipe<K, R>(R id, Map<K, BigInteger> inputs, Map<K, BigInteger> outputs,
-                               BigInteger logicalBytesPerBatch) {
+                               BigInteger logicalBytesPerBatch, Map<K, Long> inputBatchSizes) {
+        public Recipe(R id, Map<K, BigInteger> inputs, Map<K, BigInteger> outputs, BigInteger logicalBytesPerBatch) {
+            this(id, inputs, outputs, logicalBytesPerBatch, Map.of());
+        }
+
         public Recipe {
+            inputBatchSizes = Map.copyOf(inputBatchSizes);
             inputs = quantities(inputs);
             outputs = quantities(outputs);
 
             if (logicalBytesPerBatch.signum() < 0) throw new IllegalArgumentException("逻辑成本不能为负数");
+        }
+
+        // 批量为 0 的配置件由样板总成读取，整单只需留一份。
+        BigInteger inputNeeded(Map.Entry<K, BigInteger> input, BigInteger runs, boolean serial) {
+            long size = inputBatchSizes.getOrDefault(input.getKey(), 1L);
+            if (size == 0) return input.getValue();
+            if (!serial && size > 1) runs = runs.subtract(BigInteger.ONE).divide(BigInteger.valueOf(size)).add(BigInteger.ONE);
+            return input.getValue().multiply(runs);
+        }
+
+        void addDemand(Map<K, BigInteger> demand, Map<K, BigInteger> templates, Map.Entry<K, BigInteger> input,
+                BigInteger runs, boolean serial) {
+            var key = input.getKey();
+            if (inputBatchSizes.isEmpty()) {
+                demand.merge(key, input.getValue().multiply(runs), BigInteger::add);
+                return;
+            }
+            var needed = inputNeeded(input, runs, serial);
+            if (inputBatchSizes.getOrDefault(key, 1L) == 0) {
+                var previous = templates.getOrDefault(key, ZERO);
+                if (needed.compareTo(previous) <= 0) return;
+                templates.put(key, needed);
+                needed = needed.subtract(previous);
+            }
+            demand.merge(key, needed, BigInteger::add);
         }
 
         public boolean produces(K key) {
@@ -116,8 +146,8 @@ public final class Hk3ExactPlanner {
             Map<K, BigInteger> inventory, Set<K> infinite, Map<K, List<Recipe<K, R>>> graph,
             Iterable<Recipe<K, R>> multiOutput, int edges, Limits limits, SearchLimits search,
             Set<K> probabilitySources, BooleanSupplier cancelled) {
-        return capturedNexus(target, inventory, infinite, graph, multiOutput, edges, limits, search, probabilitySources, cancelled)
-                .solve(amount, true);
+        return capturedNexus(target, inventory, infinite, graph, multiOutput, edges, limits, search, probabilitySources,
+                Set.of(), result -> false, cancelled).solve(amount, true);
     }
 
     public interface CapturedNexus<K, R> {
@@ -126,10 +156,12 @@ public final class Hk3ExactPlanner {
 
     public static <K, R> CapturedNexus<K, R> capturedNexus(K target, Map<K, BigInteger> inventory, Set<K> infinite,
             Map<K, List<Recipe<K, R>>> graph, Iterable<Recipe<K, R>> multiOutput, int edges, Limits limits,
-            SearchLimits search, Set<K> probabilitySources, BooleanSupplier cancelled) {
+            SearchLimits search, Set<K> probabilitySources, Set<K> deferredStock, Predicate<Result<K, R>> expandShortage,
+            BooleanSupplier cancelled) {
         var prepared = new Hk3ExactGraphPlanner.Prepared<K, R>();
         return (amount, quote) -> new Hk3ExactGraphPlanner<>(Map.of(target, amount), inventory, infinite, graph::get,
-                limits, search, cancelled, result -> true).planCaptured(graph, multiOutput, edges, probabilitySources, prepared, quote);
+                limits, search, cancelled, result -> true).planCaptured(graph, multiOutput, edges, probabilitySources,
+                        deferredStock, expandShortage, prepared, quote);
     }
 
     public static <K, R> DetailedResult<K, R> planDetailed(K target, BigInteger amount,
@@ -236,7 +268,7 @@ public final class Hk3ExactPlanner {
         incoming.forEach((key, count) -> { if (count == 0) ready.addLast(key); });
         Map<K, BigInteger> demand = new LinkedHashMap<>();
         Map<R, BigInteger> batches = new LinkedHashMap<>();
-        Map<K, BigInteger> stockUsed = new LinkedHashMap<>();
+        Map<K, BigInteger> stockUsed = new LinkedHashMap<>(), templates = new LinkedHashMap<>();
         Map<K, BigInteger> leafDemand = new LinkedHashMap<>();
         Map<K, BigInteger> missing = new LinkedHashMap<>();
         Map<K, BigInteger> surplus = new LinkedHashMap<>();
@@ -271,7 +303,7 @@ public final class Hk3ExactPlanner {
                 if (extra.signum() > 0) surplus.put(key, extra);
                 for (Map.Entry<K, BigInteger> input : recipe.inputs().entrySet()) {
                     if (stopped(cancelled)) return stopped(Status.CANCELLED, "规划已取消", nodes.size(), edges);
-                    demand.merge(input.getKey(), input.getValue().multiply(count), BigInteger::add);
+                    recipe.addDemand(demand, templates, input, count, false);
                 }
             }
             processed++;

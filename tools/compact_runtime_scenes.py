@@ -225,6 +225,12 @@ def compact(resources, report, names=SCENES):
         else:
             records.append(encode(directory, name, scene, source, original, resources))
         source.unlink()
+    if report is None:
+        return records
+    write_report(report, records)
+
+
+def write_report(report, records):
     record = dict(format='HKSC-v1-delta-zigzag-varint', scenes=records,
         geometry_digest_format='数组维数单字节、各级长度大端uint32、整数值大端int32，按JSON字段及数组顺序；矩形逐行记录长度与值',
         source_bytes=sum({item['source_path']: item['source_bytes'] for item in records}.values()),

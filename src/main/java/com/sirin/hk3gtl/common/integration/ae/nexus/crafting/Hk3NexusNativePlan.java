@@ -32,6 +32,8 @@ public final class Hk3NexusNativePlan implements ICraftingPlan, Hk3ExactBytePlan
     public AEKey target() { return preview.target; }
     public BigInteger amount() { return preview.requested; }
     public String reason() { return preview.dispatchNote; }
+    public boolean planningFailed() { return preview.state.equals("UNSUPPORTED_PLAN"); }
+    public Hk3NexusPlanSummary partialSummary() { return preview.missingPreview; }
     public Map<AEKey, BigInteger> probabilityNeeds() { return preview.probabilityNeeds; }
     public boolean onlyProbabilityMissing() { return preview.probabilityTarget || preview.probabilityNeeds.size() == preview.missing.size(); }
     @Override public BigInteger exactBytes() { return preview.bytes; }

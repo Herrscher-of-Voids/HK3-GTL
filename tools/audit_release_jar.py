@@ -1,4 +1,5 @@
 import gzip
+from hashlib import sha256
 from io import BytesIO
 import json
 import lzma
@@ -24,7 +25,7 @@ RUNTIME = re.compile(
     r'narrative|recipes|research|sgjourney|worldgen)/.+\.json)|'
     r'data/(?:forge|gtceu)/tags/items/.+\.json|data/minecraft/tags/blocks/.+\.json|'
     r'hk3gtl/kubejs/circuit_substitution\.js|'
-    r'pack\.mcmeta|hk3gtl\.mixins\.json|[^/]+-refmap\.json|'
+    r'pack\.mcmeta|hk3gtl-logo\.png|hk3gtl\.mixins\.json|[^/]+-refmap\.json|'
     r'META-INF/(?:MANIFEST\.MF|mods\.toml|jarjar/metadata\.json|jars/(?:mixinextras-forge-[^/]+|xz-1\.10)\.jar)'
 )
 DEVELOPMENT_CLASSES = re.compile(
@@ -79,17 +80,21 @@ def png_metadata(raw):
             yield chunk
 
 
-def compressed_metadata(archive, name):
+def compressed_metadata(raw, name):
     codec = lzma.open if name.endswith('.xz') else gzip.open
-    with archive.open(name) as stream, codec(stream, 'rb') as decoded:
+    with codec(BytesIO(raw), 'rb') as decoded:
         tail = b''
         while chunk := decoded.read(1024 * 1024):
             yield tail + chunk
             tail = chunk[-512:]
 
 
-def audit(path, quotes=()):
-    files = 0
+def audit(path, quotes=(), cache=None):
+    rule = sha256(Path(__file__).read_bytes() + b'\0'.join(quotes)).hexdigest()
+    previous = json.loads(cache.read_text('utf8')) if cache is not None and cache.is_file() else {}
+    checked = previous.get('entries', {}) if previous.get('rule') == rule else {}
+    passed = {}
+    files = reused = 0
     problems = []
     with ZipFile(path) as archive:
         for item in archive.infolist():
@@ -101,26 +106,38 @@ def audit(path, quotes=()):
                 problems.append((name, '开发核验类不属于正式发布范围'))
             elif not RUNTIME.fullmatch(name):
                 problems.append((name, '不在正式发布文件范围'))
-            if name.endswith('.jar'):
-                with ZipFile(BytesIO(archive.read(item))) as dependency:
+            raw = archive.read(item)
+            digest = sha256(raw).hexdigest()
+            if checked.get(name) == digest:
+                reused += 1
+            elif name.endswith('.jar'):
+                with ZipFile(BytesIO(raw)) as dependency:
                     if any(contains_private(dependency.read(entry), quotes) for entry in dependency.infolist() if not entry.is_dir()):
                         problems.append((name, '内嵌依赖包含内部记录或开发路径'))
-                continue
-            if name.endswith(('.gz', '.xz', '.nbt')):
-                content = compressed_metadata(archive, name)
-            elif name.endswith('.png'):
-                content = png_metadata(archive.read(item))
+                        continue
             else:
-                content = (archive.read(item),)
-            if any(contains_private(part, quotes) for part in content):
-                problems.append((name, '包含内部记录或开发路径'))
-    return {'jar': str(path), 'entries': files, 'findings': problems}
+                if name.endswith(('.gz', '.xz', '.nbt')):
+                    content = compressed_metadata(raw, name)
+                elif name.endswith('.png'):
+                    content = png_metadata(raw)
+                else:
+                    content = (raw,)
+                if any(contains_private(part, quotes) for part in content):
+                    problems.append((name, '包含内部记录或开发路径'))
+                    continue
+            passed[name] = digest
+    if cache is not None and not problems:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        pending = cache.with_suffix('.tmp')
+        pending.write_text(json.dumps({'rule': rule, 'entries': passed}), 'utf8')
+        pending.replace(cache)
+    return {'jar': str(path), 'entries': files, 'reused': reused, 'findings': problems}
 
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
-    result = audit(Path(sys.argv[1]), review_quotes(Path(sys.argv[2])))
+    result = audit(Path(sys.argv[1]), review_quotes(Path(sys.argv[2])), Path(sys.argv[3]) if len(sys.argv) > 3 else None)
     for name, reason in result['findings']:
         print(f'{reason}：{name}')
-    print(f"正式 JAR 文件核对：{result['entries']} 项，问题 {len(result['findings'])} 项。")
+    print(f"正式 JAR 文件核对：{result['entries']} 项，复用 {result['reused']} 项已核验结果，问题 {len(result['findings'])} 项。")
     sys.exit(bool(result['findings']))

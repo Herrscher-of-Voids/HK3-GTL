@@ -18,7 +18,7 @@ def compress(job):
     target.unlink()
 
 
-def main(root):
+def jobs(root):
     patterns = ('assets/hk3gtl/models/scene/*.scene.bin.gz',
                 'assets/hk3gtl/models/scene/w03_c9.bin.gz',
                 'data/hk3gtl/structures/w10_a3_mask.bin.gz',
@@ -26,10 +26,13 @@ def main(root):
                 'data/hk3gtl/structures/w*_candidate.bin.gz',
                 'data/hk3gtl/structures/compact/*.bin.gz')
     files = {path: path.stat().st_size for pattern in patterns for path in root.glob(pattern)}
-    jobs = [(path, size) for path, size in files.items() if size >= 384 * 1024]
-    jobs.sort(key=lambda job: (-job[1], job[0]))
+    return sorted(((path, size) for path, size in files.items() if size >= 384 * 1024),
+                  key=lambda job: (-job[1], job[0]))
+
+
+def main(root):
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for result in pool.map(compress, jobs):
+        for result in pool.map(compress, jobs(root)):
             if result:
                 target, before, after = result
                 print(f'{target.relative_to(root).as_posix()}: {before} -> {after}', flush=True)

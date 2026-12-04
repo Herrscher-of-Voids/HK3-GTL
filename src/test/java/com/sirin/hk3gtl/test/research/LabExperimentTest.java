@@ -12,7 +12,11 @@ import java.util.*;
 
 public final class LabExperimentTest {
     private static final UUID TEAM=UUID.randomUUID(), PAYER=UUID.randomUUID();
-    public static void main(String[] args) { ale(); erm(); opr(); allocation();System.out.println("LabExperimentTest: shared slots, offline evidence, restart, escrow, tools, OPR receipts and paired ERM passed"); }
+    public static void main(String[] args) {
+        com.sirin.hk3gtl.common.config.Hk3ConfigPages.RESEARCH = new com.sirin.hk3gtl.common.config.Hk3ResearchSettings();
+        ale(); erm(); opr(); allocation();
+        System.out.println("LabExperimentTest: shared slots, offline evidence, restart, escrow, tools, OPR receipts and paired ERM passed");
+    }
     private static void opr(){
         var data=ready("RN-OPR");var initial=quote("LAB-OPR",1);
         check(!data.startResearch(TEAM,initial,true,()->{throw new AssertionError("charged before receipts");}),"OPR rejects missing actual recovery");
@@ -29,7 +33,7 @@ public final class LabExperimentTest {
         check(data.refundItems(PAYER).size()==2&&!data.hasExperiment(TEAM,"RN-OPR"),"cancel restores exact escrow without evidence");
         check(!data.cancelResearch(TEAM,PAYER,q.topic()),"OPR cannot refund twice");
         check(data.startResearch(TEAM,q,true,()->true),"OPR can restart with a new payment");
-        for(int t=2;t<=1801;t++)data.advanceResearch(TEAM,q.topic(),q.facility(),t,true,false,3,()->true);
+        for(int t=2;t<=1+q.ticks();t++)data.advanceResearch(TEAM,q.topic(),q.facility(),t,true,false,3,()->true);
         check(data.hasExperiment(TEAM,"RN-OPR")&&!data.completed(TEAM,"RN-OPR"),"OPR success still requires paid research");
         var next=UUID.randomUUID();data.reconcileTeams(Map.of(PAYER,next),Set.of(TEAM,next));
         check(data.hasExperiment(next,"RN-OPR")&&!data.recoveryAuditReady(next),"completed experimental knowledge inherits; raw team production batches do not");
@@ -66,7 +70,7 @@ public final class LabExperimentTest {
         data=Hk3ResearchData.load(data.save(new CompoundTag()));
         check(data.advanceResearch(TEAM,q.topic(),q.facility(),3,true,false,1,()->{throw new AssertionError("replay");})==Hk3ResearchWorkQueue.Outcome.DUPLICATE_TICK,"restart duplicate tick");
         check(!data.hasExperiment(TEAM,"RN-ALE"),"partial work is not evidence");
-        for(int tick=4;tick<=2402;tick++)data.advanceResearch(TEAM,q.topic(),q.facility(),tick,true,false,3,()->true);
+        for(int tick=4;tick<=2+q.ticks();tick++)data.advanceResearch(TEAM,q.topic(),q.facility(),tick,true,false,3,()->true);
         check(data.hasExperiment(TEAM,"RN-ALE") && !data.completed(TEAM,"RN-ALE"),"success records evidence but still requires paid research");
         check(data.researchJob(TEAM,q.topic())==null,"finished experiment releases slot");
         var refund=data.refundItems(PAYER);check(refund.size()==1 && refund.getCompound(0).getCompound("tag").getString("calibration").equals("original"),"success returns only actual tool with NBT");
@@ -78,11 +82,14 @@ public final class LabExperimentTest {
         var data=ready("RN-ERM");var aid=quote("LAB-ERM-AID",2);var base=quote("LAB-ERM-BASE",2);
         check(!data.startResearch(TEAM,aid,true,()->true),"aid requires actual baseline");
         check(data.startResearch(TEAM,base,true,()->true),"start baseline");
-        for(int i=1;i<=6000;i++)data.advanceResearch(TEAM,base.topic(),base.facility(),i,true,false,3,()->true);
+        for(int i=1;i<=base.ticks();i++)data.advanceResearch(TEAM,base.topic(),base.facility(),i,true,false,3,()->true);
         check(data.hasLabBaseline(TEAM) && !data.hasExperiment(TEAM,"RN-ERM"),"baseline alone is insufficient");
         data=Hk3ResearchData.load(data.save(new CompoundTag()));
+        var paid = aid.paid();
+        paid.putUUID("BaselineJob", data.researchJob(TEAM, base.topic()).id());
+        aid = new Hk3ResearchWorkQueue.Quote(aid.topic(), aid.facility(), aid.lab(), aid.ticks(), aid.eut(), aid.payment(), paid);
         check(data.startResearch(TEAM,aid,true,()->true),"paired aid after restart");
-        for(int i=6001;i<=12000;i++)data.advanceResearch(TEAM,aid.topic(),aid.facility(),i,true,false,3,()->true);
+        for(long i=base.ticks()+1;i<=base.ticks()+aid.ticks();i++)data.advanceResearch(TEAM,aid.topic(),aid.facility(),i,true,false,3,()->true);
         check(data.hasExperiment(TEAM,"RN-ERM") && !data.completed(TEAM,"RN-ERM"),"paired evidence without research completion");
     }
     private static void allocation() {

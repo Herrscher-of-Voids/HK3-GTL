@@ -15,12 +15,15 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public final class Hk3ResearchData extends SavedData {
     private CompoundTag accounts = new CompoundTag();
+    private final Map<UUID,Set<String>> verifiedTopics = new HashMap<>();
     private Hk3ResearchWorkQueue jobs = new Hk3ResearchWorkQueue();
     private CompoundTag computers = new CompoundTag();
     private CompoundTag memberships = new CompoundTag();
@@ -38,18 +41,30 @@ public final class Hk3ResearchData extends SavedData {
     public static final String CORE_RESEARCH = "RN-RCA";
     public static final String CIRCUIT_PREFIX = "RN-RCA/circuit/";
     public static final Set<String> CIRCUIT_TIERS = Set.of("ulv", "lv", "mv", "hv", "ev", "iv", "luv", "zpm", "uv", "uhv", "uev", "uiv", "uxv", "opv", "max");
+    private static volatile net.minecraft.server.MinecraftServer cachedServer;
+    private static volatile Hk3ResearchData cachedData;
+
+    public static void clearCache(net.minecraft.server.MinecraftServer server) {
+        if (cachedServer == server) { cachedServer = null; cachedData = null; }
+    }
 
     public static Hk3ResearchData get(ServerPlayer player) {
         return get(player.server);
     }
 
     public static Hk3ResearchData get(net.minecraft.server.MinecraftServer server) {
+        if (server == cachedServer && server.isSameThread()) {
+            var data = cachedData;
+            if (data != null) return data;
+        }
         CompoundTag recovered = Hk3ResearchPayment.recover(server);
         Hk3ResearchData data = com.sirin.hk3gtl.common.util.Hk3SavedDataGuard.get(server, NAME,
                 Hk3ResearchData::load, Hk3ResearchData::new);
         if (recovered != null) {
             Hk3ResearchPayment.recovered(server, data, recovered);
         }
+        cachedData = data;
+        cachedServer = server;
         return data;
     }
 
@@ -83,6 +98,7 @@ public final class Hk3ResearchData extends SavedData {
     /** 只替换持久状态，保留实例身份，避免DimensionDataStorage仍持有旧对象。 */
     void restore(CompoundTag snapshot) {
         Hk3ResearchData restored = load(snapshot);
+        verifiedTopics.clear();
         accounts = restored.accounts; jobs = restored.jobs; computers = restored.computers;
         memberships = restored.memberships; teams = restored.teams; refunds = restored.refunds;
         legacyResearch = restored.legacyResearch;
@@ -259,13 +275,13 @@ public final class Hk3ResearchData extends SavedData {
 
     /** 购买样本/旧馈赠标记均不能替代实验记录。 / Bought samples and legacy gift flags do not substitute experimental evidence. */
     public boolean hasExperiment(UUID owner, String topic) {
-        return Hk3ResearchCatalog.bundled().get(topic) != null && values(owner, "Experiments").contains(topic);
+        return Hk3ResearchCatalog.bundled().get(topic) != null && hasValue(owner, "Experiments", topic);
     }
 
     public java.util.List<Hk3ResearchWorkQueue.Snapshot> activeResearch(UUID owner, String facility) { return jobs.active(owner, facility); }
     public int usedResearchSlots(String facility) { return jobs.usedSlots(facility); }
 
-    public boolean hasLabBaseline(UUID scope) { return values(scope,"LabSteps").contains("ERM_BASELINE_V1"); }
+    public boolean hasLabBaseline(UUID scope) { return hasValue(scope,"LabSteps","ERM_BASELINE_V1"); }
     public boolean awaitingLabAid(UUID scope) {
         return hasLabBaseline(scope) && jobs.snapshot(scope,"LAB-ERM-BASE")!=null
                 && jobs.snapshot(scope,"LAB-ERM-AID")==null;
@@ -314,13 +330,23 @@ public final class Hk3ResearchData extends SavedData {
     /** 文明进度只读来源回执；返回副本，禁止把界面/物品标记当成工况。 */
     public CompoundTag processFactReceipt(UUID scope,String fact) {
         if(fact.startsWith("recovery_"))return recoveryProofs(scope).getCompound(fact.substring(9)).copy();
-        return account(scope).getCompound("ProcessFacts").getCompound(fact).copy();
+        return storedProcessFact(scope,fact).copy();
+    }
+    private CompoundTag storedProcessFact(UUID scope, String fact) {
+        var proofs = account(scope).getCompound("ProcessFacts");
+        var current = proofs.getCompound(fact);
+        if (!current.isEmpty()) return current;
+        return switch (fact) {
+            case Hk3DispatchResearch.SINGLE -> proofs.getCompound("manual_dispatch");
+            case Hk3DispatchResearch.MULTIPLE -> proofs.getCompound("manual_dispatch_multiple");
+            default -> current;
+        };
     }
     public boolean hasProcessFact(UUID scope,String fact) {
-        if(fact.equals("formal_communication")&&processFactReceipt(scope,fact).contains("TimeBasis"))return false;
+        if(fact.equals("formal_communication")&&account(scope).getCompound("ProcessFacts").getCompound(fact).contains("TimeBasis"))return false;
         if(fact.equals("cocoon_authorization"))return hasReviewPermission(scope,1);
-        if(fact.startsWith("recovery_"))return Hk3ResearchBatchProofs.valid(recoveryProofs(scope).getCompound(fact.substring(9)));
-        return Hk3ResearchBatchProofs.valid(account(scope).getCompound("ProcessFacts").getCompound(fact));
+        if(fact.startsWith("recovery_"))return Hk3ResearchBatchProofs.valid(account(scope).getCompound("RecoveryProofs").getCompound(fact.substring(9)));
+        return Hk3ResearchBatchProofs.valid(storedProcessFact(scope,fact));
     }
     /** 团队会面许可与机器加工回执分开存；由真实审查结算桥写入，不随研究成果复制。 */
     public boolean recordReviewPermission(UUID scope,int stage,UUID meeting) {
@@ -383,8 +409,18 @@ public final class Hk3ResearchData extends SavedData {
     }
 
     private CompoundTag account(UUID id) {
-        if (accounts.contains(id.toString()) && !accounts.contains(id.toString(), Tag.TAG_COMPOUND)) throw new IllegalArgumentException("Invalid research account " + id);
-        return accounts.getCompound(id.toString());
+        String key = id.toString();
+        if (accounts.contains(key) && !accounts.contains(key, Tag.TAG_COMPOUND)) throw new IllegalArgumentException("Invalid research account " + id);
+        return accounts.getCompound(key);
+    }
+    private boolean hasValue(UUID id, String field, String target) {
+        CompoundTag account = account(id);
+        if (!account.contains(field)) return false;
+        if (!account.contains(field, Tag.TAG_LIST)) throw new IllegalArgumentException("Invalid research field " + field);
+        ListTag list = account.getList(field, Tag.TAG_STRING);
+        if (((ListTag) account.get(field)).size() != list.size()) throw new IllegalArgumentException("Invalid research list " + field);
+        for (int i = 0; i < list.size(); i++) if (target.equals(list.getString(i))) return true;
+        return false;
     }
     private Set<String> values(UUID id, String field) {
         CompoundTag account = account(id);
@@ -399,8 +435,15 @@ public final class Hk3ResearchData extends SavedData {
     /** 单个完成标记不够：同时验证全部祖先，缺前置或未知课题不得放行。 / A completion flag must include all ancestors; unknown/orphaned nodes cannot unlock. */
     public boolean completed(UUID id, String research) {
         if (!Hk3ResearchSettings.enabled()) return true;
-        Set<String> complete = values(id, "Completed");
-        return validCompleted(research, complete);
+        var verified = verifiedTopics.get(id);
+        if (verified == null) {
+            if (!account(id).contains("Completed")) return false;
+            var recorded = values(id, "Completed");
+            verified = new HashSet<>();
+            for (String topic : recorded) validCompleted(topic, recorded, verified);
+            verifiedTopics.put(id, verified);
+        }
+        return verified.contains(research);
     }
     private boolean validCompleted(String research, Set<String> complete) {
         return validCompleted(research, complete, new HashSet<>());
@@ -429,10 +472,10 @@ public final class Hk3ResearchData extends SavedData {
         return CIRCUIT_TIERS.contains(tier) && append(id, "CircuitTechnology", tier);
     }
     public boolean hasCircuitTechnology(UUID id, String tier) {
-        return values(id, "CircuitTechnology").contains(tier);
+        return hasValue(id, "CircuitTechnology", tier);
     }
     public boolean hasCircuitAnalysis(UUID id, String tier) {
-        return values(id, "CircuitAnalysis").contains(tier);
+        return hasValue(id, "CircuitAnalysis", tier);
     }
     public boolean recordCircuitAnalysis(UUID id, String tier) {
         return CIRCUIT_TIERS.contains(tier) && completed(id, CORE_RESEARCH)
@@ -456,11 +499,14 @@ public final class Hk3ResearchData extends SavedData {
         ListTag list = new ListTag();
         entries.stream().sorted().forEach(v -> list.add(StringTag.valueOf(v)));
         CompoundTag account = account(id).copy(); account.put(field,list);
-        accounts.put(id.toString(), account); setDirty(); return true;
+        accounts.put(id.toString(), account);
+        if (field.equals("Completed")) verifiedTopics.remove(id);
+        setDirty(); return true;
     }
 
     public UUID scope(UUID player) {
-        return memberships.hasUUID(player.toString()) ? memberships.getUUID(player.toString()) : player;
+        String key = player.toString();
+        return memberships.hasUUID(key) ? memberships.getUUID(key) : player;
     }
     public boolean isMember(UUID player, UUID scope) { return scope != null && scope(player).equals(scope); }
     public Set<UUID> members(UUID scope) {

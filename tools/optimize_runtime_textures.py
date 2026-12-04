@@ -5,10 +5,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from sanitize_release_resources import strip_image_history, without
+from sanitize_release_resources import strip_image_history, transform, without
 
 
-def optimize(resources, report):
+def optimize(resources, report=None):
     textures = []
     root = resources / 'assets/hk3gtl/textures'
     for path in sorted(root.rglob('*.png')):
@@ -49,9 +49,15 @@ def optimize(resources, report):
                 source_sha256=hashlib.sha256(source_metadata).hexdigest(),
                 runtime_sha256=hashlib.sha256(metadata_path.read_bytes()).hexdigest())
         textures.append(record)
+    for path in root.rglob('*.png'):
+        strip_image_history(path)
+    for path in root.rglob('*.mcmeta'):
+        transform(path, lambda value: without(value, {'_history'}))
     record = dict(item_frame_size=[64, 64], large_texture_size=[128, 128], textures=textures,
         source_bytes=sum(item['source_bytes'] for item in textures),
         runtime_bytes=sum(item['runtime_bytes'] for item in textures))
+    if report is None:
+        return textures
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     print(f"运行物品贴图最大64×64，其他大贴图128×128：{len(textures)}张，{record['source_bytes']} → {record['runtime_bytes']}字节。")

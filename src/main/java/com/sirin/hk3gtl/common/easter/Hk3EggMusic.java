@@ -39,6 +39,6 @@ public final class Hk3EggMusic {
             var instruments=n.getCompound("instruments");instruments.putBoolean(state.getValue(NoteBlock.INSTRUMENT).getSerializedName(),true);n.put("instruments",instruments);if(instruments.size()>=2)Hk3EggVanilla.caseEvent(p,413);
         }
     }
-    @SubscribeEvent public static void tick(TickEvent.ServerTickEvent e){if(e.phase==TickEvent.Phase.END)PENDING.entrySet().removeIf(v->v.getKey().level.getServer()==e.getServer()&&v.getKey().level.getGameTime()-v.getValue().tick>2);}
+    @SubscribeEvent public static void tick(TickEvent.ServerTickEvent e){if(e.phase==TickEvent.Phase.END&&!PENDING.isEmpty())PENDING.entrySet().removeIf(v->v.getKey().level.getServer()==e.getServer()&&v.getKey().level.getGameTime()-v.getValue().tick>2);}
     @SubscribeEvent public static void stop(ServerStoppedEvent e){PENDING.entrySet().removeIf(v->v.getKey().level.getServer()==e.getServer());}
 }

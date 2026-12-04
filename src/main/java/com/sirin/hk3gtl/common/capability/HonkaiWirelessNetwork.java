@@ -23,11 +23,11 @@ public final class HonkaiWirelessNetwork {
 
     public static final String UNLIMITED_CAPACITY_TEXT = "∞";
     private record Binding(MinecraftServer server, HonkaiWirelessSavedData data) {}
-    private static Binding active;
+    private static volatile Binding active;
 
     private HonkaiWirelessNetwork() {}
 
-    public static synchronized BigInteger getStoredAmount(UUID playerId) {
+    public static BigInteger getStoredAmount(UUID playerId) {
         var data = current();
         return data == null ? BigInteger.ZERO : data.getAmount(playerId);
     }
@@ -91,7 +91,8 @@ public final class HonkaiWirelessNetwork {
     }
 
     private static HonkaiWirelessSavedData current() {
-        return active != null && active.server() == ServerLifecycleHooks.getCurrentServer() ? active.data() : null;
+        Binding binding = active;
+        return binding != null && binding.server() == ServerLifecycleHooks.getCurrentServer() ? binding.data() : null;
     }
 
     private static HonkaiWirelessSavedData requireData() {
@@ -100,10 +101,11 @@ public final class HonkaiWirelessNetwork {
         return data;
     }
 
-    static synchronized HonkaiWirelessSavedData journalData(MinecraftServer server) {
-        if (active == null || active.server() != server || current() == null || !server.isSameThread())
+    static HonkaiWirelessSavedData journalData(MinecraftServer server) {
+        Binding binding = active;
+        if (binding == null || binding.server() != server || !server.isSameThread())
             throw new IllegalStateException("退款账本未绑定当前服务器主线程");
-        return active.data();
+        return binding.data();
     }
 
     @SubscribeEvent

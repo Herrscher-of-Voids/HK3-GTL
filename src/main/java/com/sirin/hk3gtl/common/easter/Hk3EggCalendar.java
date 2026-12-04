@@ -5,6 +5,8 @@ import java.util.*;
 public final class Hk3EggCalendar {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.ConfigValue<String> TIME_ZONE;
+    private static volatile String cachedZoneId;
+    private static volatile ZoneId cachedZone;
     static {
         var b=new ForgeConfigSpec.Builder();
         TIME_ZONE=b.comment("彩蛋日历时区；使用 IANA 时区名称，不跟随玩家电脑。")
@@ -12,7 +14,13 @@ public final class Hk3EggCalendar {
         SPEC=b.build();
     }
     private Hk3EggCalendar(){}
-    public static ZoneId zone(){return ZoneId.of(TIME_ZONE.get());}
+    public static ZoneId zone(){
+        String id=TIME_ZONE.get();
+        if(id.equals(cachedZoneId)){var z=cachedZone;if(z!=null)return z;}
+        ZoneId z=ZoneId.of(id);
+        cachedZone=z;cachedZoneId=id;
+        return z;
+    }
     public static LocalDateTime now(){return LocalDateTime.now(zone());}
     public static Map<String,String> facts(LocalDateTime t,long gameTime){
         var f=new LinkedHashMap<>(Hk3EggNativeEvents.timeFacts(t,gameTime,0,0));

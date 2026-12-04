@@ -8,9 +8,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from project_paths import project_path
 import struct
 import sys
+
+if __package__:
+    from .project_paths import project_path
+else:
+    from project_paths import project_path
 
 ROOT = Path(__file__).resolve().parents[2]
 RES = ROOT / 'src/main/resources/data/hk3gtl'

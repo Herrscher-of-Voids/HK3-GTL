@@ -17,12 +17,16 @@ public abstract class Hk3EggWirelessCoverMixin {
     @Inject(method="onAttached",at=@At("RETURN"))private void hk3gtl$attached(ItemStack stack,ServerPlayer p,CallbackInfo ci){Hk3EggCovers.attached((CoverBehavior)(Object)this,p);}
     @Redirect(method="update",at=@At(value="INVOKE",target="Lcom/lowdragmc/lowdraglib/side/item/ItemTransferHelper;exportToTarget(Lcom/lowdragmc/lowdraglib/side/item/IItemTransfer;ILjava/util/function/Predicate;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)V"))
     private void hk3gtl$items(IItemTransfer source,int max,Predicate<ItemStack> filter,Level level,BlockPos pos,Direction side){
+        var cover=(CoverBehavior)(Object)this;
+        if(!Hk3EggCovers.needsReceipt(cover,271)){ItemTransferHelper.exportToTarget(source,max,filter,level,pos,side);return;}
         long before=Hk3EggCovers.itemCount(source);ItemTransferHelper.exportToTarget(source,max,filter,level,pos,side);
-        if(before>=0&&Hk3EggCovers.itemCount(source)<before)Hk3EggCovers.delivered((CoverBehavior)(Object)this,271);
+        if(before>=0&&Hk3EggCovers.itemCount(source)<before)Hk3EggCovers.delivered(cover,271);
     }
     @Redirect(method="update",at=@At(value="INVOKE",target="Lcom/lowdragmc/lowdraglib/side/fluid/FluidTransferHelper;exportToTarget(Lcom/lowdragmc/lowdraglib/side/fluid/IFluidTransfer;ILjava/util/function/Predicate;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)V"))
     private void hk3gtl$fluids(IFluidTransfer source,int max,Predicate<FluidStack> filter,Level level,BlockPos pos,Direction side){
-        Hk3EggFluidCapture.begin((CoverBehavior)(Object)this,272);
+        var cover=(CoverBehavior)(Object)this;
+        if(!Hk3EggCovers.needsAnyReceipt(cover,272,278)){FluidTransferHelper.exportToTarget(source,max,filter,level,pos,side);return;}
+        Hk3EggFluidCapture.begin(cover,272);
         try{FluidTransferHelper.exportToTarget(source,max,filter,level,pos,side);}finally{Hk3EggFluidCapture.end();}
     }
 }

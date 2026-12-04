@@ -7,8 +7,8 @@ import java.util.List;
 public final class Hk3EnergyTick {
     private enum State { OPEN, REFUNDING, REFUNDED, COMMITTED }
     private State state = State.OPEN;
-    private final ArrayDeque<Runnable> refunds = new ArrayDeque<>();
-    private final List<Runnable> receipts = new ArrayList<>();
+    private ArrayDeque<Runnable> refunds;
+    private List<Runnable> receipts;
     private RuntimeException failure;
     private boolean finishing;
     private boolean checkpointPending;
@@ -22,7 +22,9 @@ public final class Hk3EnergyTick {
     public static Hk3EnergyTick refunding(List<Runnable> pending,
                                          java.util.function.Consumer<List<Runnable>> checkpoint) {
         var tick = new Hk3EnergyTick(checkpoint);
-        tick.refunds.addAll(pending);
+        if (!pending.isEmpty()) {
+            tick.refunds = new ArrayDeque<>(pending);
+        }
         tick.state = State.REFUNDING;
         return tick;
     }
@@ -31,8 +33,16 @@ public final class Hk3EnergyTick {
         if (state != State.OPEN) throw new IllegalStateException("能源工作票据已封账");
     }
 
-    public void undoWith(Runnable refund) { requireOpen(); refunds.push(java.util.Objects.requireNonNull(refund)); }
-    public void onCommit(Runnable receipt) { requireOpen(); receipts.add(java.util.Objects.requireNonNull(receipt)); }
+    public void undoWith(Runnable refund) {
+        requireOpen();
+        if (refunds == null) refunds = new ArrayDeque<>(4);
+        refunds.push(java.util.Objects.requireNonNull(refund));
+    }
+    public void onCommit(Runnable receipt) {
+        requireOpen();
+        if (receipts == null) receipts = new ArrayList<>(4);
+        receipts.add(java.util.Objects.requireNonNull(receipt));
+    }
     public boolean settled() { return terminal() && !checkpointPending; }
     private boolean terminal() { return state == State.REFUNDED || state == State.COMMITTED; }
     public RuntimeException failure() { return failure; }
@@ -53,24 +63,29 @@ public final class Hk3EnergyTick {
             if (!terminal() && advanced) {
                 requireOpen();
                 state = State.COMMITTED;
-                refunds.clear();
-                for (Runnable receipt : receipts) {
-                    try { receipt.run(); }
-                    catch (RuntimeException problem) { if (failure == null) failure = problem; }
+                if (refunds != null) refunds.clear();
+                if (receipts != null) {
+                    for (int i = 0, n = receipts.size(); i < n; i++) {
+                        try { receipts.get(i).run(); }
+                        catch (RuntimeException problem) { if (failure == null) failure = problem; }
+                    }
+                    receipts.clear();
                 }
-                receipts.clear();
             } else if (!terminal()) {
                 state = State.REFUNDING;
-                receipts.clear();
-                while (!refunds.isEmpty()) {
-                    try { refunds.peek().run(); }
-                    catch (RuntimeException problem) { failure = problem; break; }
-                    refunds.pop();
+                if (receipts != null) receipts.clear();
+                if (refunds != null) {
+                    while (!refunds.isEmpty()) {
+                        try { refunds.peek().run(); }
+                        catch (RuntimeException problem) { failure = problem; break; }
+                        refunds.pop();
+                    }
                 }
-                if (refunds.isEmpty()) state = State.REFUNDED;
+                if (refunds == null || refunds.isEmpty()) state = State.REFUNDED;
             }
             checkpointPending = true;
-            try { checkpoint.accept(List.copyOf(refunds)); checkpointPending = false; }
+            List<Runnable> pending = refunds == null || refunds.isEmpty() ? List.of() : List.copyOf(refunds);
+            try { checkpoint.accept(pending); checkpointPending = false; }
             catch (RuntimeException problem) { failure = problem; }
             return settled();
         } finally {

@@ -38,7 +38,7 @@
       ],
       "facts": [],
       "precursor": "honkai_analysis_sample",
-      "ticks": 600,
+      "ticks": 60,
       "energy_tier": 14,
       "provisional": false,
       "unlocks": [
@@ -114,7 +114,7 @@
       ],
       "facts": [],
       "precursor": "honkai_adapted_circuit_substrate",
-      "ticks": 800,
+      "ticks": 80,
       "energy_tier": 14,
       "provisional": false,
       "unlocks": [
@@ -215,7 +215,7 @@
       ],
       "facts": [],
       "precursor": "honkai_fuel_rod",
-      "ticks": 1600,
+      "ticks": 160,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -242,7 +242,7 @@
       ],
       "facts": [],
       "precursor": "honkai_fuel_rod_casing",
-      "ticks": 1800,
+      "ticks": 180,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [
@@ -271,7 +271,7 @@
         "reactor_load"
       ],
       "precursor": "fuel_encapsulation_part",
-      "ticks": 2000,
+      "ticks": 200,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [],
@@ -298,7 +298,7 @@
         "reactor_spent_rod"
       ],
       "precursor": "depleted_honkai_fuel_rod",
-      "ticks": 2000,
+      "ticks": 200,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [],
@@ -323,7 +323,7 @@
       ],
       "facts": [],
       "precursor": "honkai_reference_sample",
-      "ticks": 880,
+      "ticks": 132,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -348,7 +348,7 @@
       ],
       "facts": [],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -376,7 +376,7 @@
         "soulium_precursor"
       ],
       "precursor": "soulium_microstructure_template",
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -404,7 +404,7 @@
         "nano_building"
       ],
       "precursor": "nano_building_unit",
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -432,7 +432,7 @@
         "nano_assembly"
       ],
       "precursor": "unprogrammed_nanobot",
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -459,7 +459,7 @@
       ],
       "facts": [],
       "precursor": "controlled_nano_swarm",
-      "ticks": 920,
+      "ticks": 92,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [],
@@ -485,7 +485,7 @@
         "nano_control"
       ],
       "precursor": "controlled_nano_swarm",
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [
@@ -511,7 +511,7 @@
       ],
       "facts": [],
       "precursor": "coated_nano_swarm",
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [
@@ -537,7 +537,7 @@
       ],
       "facts": [],
       "precursor": "soulium_proto_mass",
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [
@@ -563,7 +563,7 @@
       ],
       "facts": [],
       "precursor": "stabilized_soulium_proto_mass",
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "provisional": false,
       "unlocks": [
@@ -593,7 +593,7 @@
         "soulium_processing"
       ],
       "precursor": "honkai_adapted_circuit_substrate",
-      "ticks": 1800,
+      "ticks": 180,
       "energy_tier": 17,
       "provisional": false,
       "unlocks": [],
@@ -618,14 +618,14 @@
       ],
       "facts": [],
       "precursor": "etched_circuit_layer",
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 14,
       "provisional": false,
       "unlocks": [
         "S02"
       ],
       "source": "崩坏现象研究所独立工程试验任务",
-      "success": "在崩坏现象研究所完成120秒设施负载试验，持续供电；完成后返还四类受检物并记录实验结果。",
+      "success": "在崩坏现象研究所完成12秒设施负载试验，持续供电；完成后返还四类受检物并记录实验结果。",
       "inputs": "魂钢板64、魂钢细线64、已蚀刻电路层16、HRV传感器2，受检物完成后原量返还；消耗纸16。",
       "formal_executor": "S01",
       "workingEUt": "2013265920",
@@ -649,7 +649,7 @@
         "recovery_spent_rods"
       ],
       "precursor": "separation_filter",
-      "ticks": 880,
+      "ticks": 180,
       "energy_tier": 15,
       "provisional": false,
       "unlocks": [],
@@ -675,7 +675,7 @@
         "liquid_collection"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [
@@ -701,7 +701,7 @@
         "solid_collection"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [
@@ -754,7 +754,7 @@
         "recovery_spent_rods"
       ],
       "precursor": "fuel_encapsulation_part",
-      "ticks": 2100,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [
@@ -786,7 +786,7 @@
         "circuit_etching"
       ],
       "precursor": "etched_circuit_layer",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -811,7 +811,7 @@
         "anchor_basic"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -837,7 +837,7 @@
         "solid_collection"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [
@@ -864,7 +864,7 @@
         "gas_collection"
       ],
       "precursor": "process_gas_filter",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [
@@ -891,7 +891,7 @@
         "gas_exhaust"
       ],
       "precursor": "depleted_gas_filter",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -915,7 +915,7 @@
         "crystal_growth"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -940,7 +940,7 @@
         "crystal_growth"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -966,7 +966,7 @@
         "circuit_packaging"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -992,7 +992,7 @@
         "anchor_basic"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1018,7 +1018,7 @@
         "circuit_packaging"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1042,7 +1042,7 @@
         "crystal_growth"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1068,7 +1068,7 @@
         "anchor_basic"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1094,7 +1094,7 @@
         "circuit_packaging"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1400,
+      "ticks": 210,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1120,7 +1120,7 @@
         "gas_collection"
       ],
       "precursor": "honkai_crystal_seed",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1146,7 +1146,7 @@
         "circuit_packaging"
       ],
       "precursor": "circuit_encapsulation_part",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [
@@ -1173,7 +1173,7 @@
         "divine_key_assembly"
       ],
       "precursor": "imitation_reason_core",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1198,7 +1198,7 @@
         "divine_key_assembly"
       ],
       "precursor": "imitation_void_core",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [
@@ -1226,7 +1226,7 @@
         "divine_key_assembly"
       ],
       "precursor": "imitation_rock_core",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1251,7 +1251,7 @@
         "divine_key_assembly"
       ],
       "precursor": "imitation_binding_core",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1273,7 +1273,7 @@
       ],
       "facts": [],
       "precursor": "spatial_calibration_module",
-      "ticks": 1480,
+      "ticks": 180,
       "energy_tier": 20,
       "provisional": false,
       "unlocks": [
@@ -1297,7 +1297,7 @@
       ],
       "facts": [],
       "precursor": "spatial_probe",
-      "ticks": 1480,
+      "ticks": 240,
       "energy_tier": 20,
       "provisional": false,
       "unlocks": [
@@ -1328,7 +1328,7 @@
         "soulium_processing"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2800,
+      "ticks": 280,
       "energy_tier": 18,
       "provisional": false,
       "unlocks": [],
@@ -1356,7 +1356,7 @@
         "gas_collection"
       ],
       "precursor": "circuit_encapsulation_part",
-      "ticks": 1440,
+      "ticks": 216,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1380,7 +1380,7 @@
       ],
       "facts": [],
       "precursor": "imitation_corruption_core",
-      "ticks": 1440,
+      "ticks": 600,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1407,7 +1407,7 @@
         "cocoon_authorization"
       ],
       "precursor": "spatial_probe",
-      "ticks": 1880,
+      "ticks": 282,
       "energy_tier": 20,
       "provisional": false,
       "unlocks": [
@@ -1437,7 +1437,7 @@
         "circuit_packaging"
       ],
       "precursor": "unprogrammed_nanobot",
-      "ticks": 1920,
+      "ticks": 288,
       "energy_tier": 21,
       "provisional": false,
       "unlocks": [],
@@ -1464,7 +1464,7 @@
         "drone_assembly"
       ],
       "precursor": "spatial_probe",
-      "ticks": 1920,
+      "ticks": 288,
       "energy_tier": 21,
       "provisional": false,
       "unlocks": [
@@ -1491,7 +1491,7 @@
         "first_mining_legacy"
       ],
       "precursor": "world_mining_legacy_record",
-      "ticks": 1920,
+      "ticks": 288,
       "energy_tier": 21,
       "provisional": false,
       "unlocks": [
@@ -1518,7 +1518,7 @@
         "ship_archive"
       ],
       "precursor": "ship_engineering_archive",
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 19,
       "provisional": false,
       "unlocks": [],
@@ -1544,7 +1544,7 @@
         "soulium_processing"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [],
@@ -1570,7 +1570,7 @@
         "ship_components"
       ],
       "precursor": "hyperion_navigation_module",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [
@@ -1599,7 +1599,7 @@
         "vessel_shell"
       ],
       "precursor": "failed_containment_shell",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [],
@@ -1626,7 +1626,7 @@
         "coordinate_solution"
       ],
       "precursor": "empty_bubble_containment_vessel",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [
@@ -1653,7 +1653,7 @@
         "real_capture"
       ],
       "precursor": "spatial_calibration_module",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [
@@ -1683,7 +1683,7 @@
         "phase_conversion"
       ],
       "precursor": "fuel_encapsulation_part",
-      "ticks": 2940,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [
@@ -1715,7 +1715,7 @@
         "real_termination"
       ],
       "precursor": "world_model_carrier",
-      "ticks": 2000,
+      "ticks": 300,
       "energy_tier": 23,
       "provisional": false,
       "unlocks": [
@@ -1769,7 +1769,7 @@
         "simulation_stabilized"
       ],
       "precursor": "bubble_termination_charge",
-      "ticks": 2000,
+      "ticks": 300,
       "energy_tier": 23,
       "provisional": false,
       "unlocks": [
@@ -1797,7 +1797,7 @@
         "distinct_mining_routes"
       ],
       "precursor": "spatial_probe",
-      "ticks": 2000,
+      "ticks": 300,
       "energy_tier": 23,
       "provisional": false,
       "unlocks": [
@@ -1826,14 +1826,14 @@
         "distinct_mining_routes"
       ],
       "precursor": "world_model_carrier",
-      "ticks": 2040,
+      "ticks": 306,
       "energy_tier": 24,
       "provisional": false,
       "unlocks": [
         "I34"
       ],
-      "source": "遗留技术逆向实验室实物无损表征与检测",
-      "success": "实际分析已有工况及终止日志，确认同批状态变化与跨目标差异，输出初观前研究记录；受检物原量返还，实验以机器真实结算为准",
+      "source": "在 I32 遗留技术逆向实验室用 2 号编程电路完成实验。",
+      "success": "实际分析已有工况及终止日志，确认同批状态变化与跨目标差异，输出初观前研究记录；模拟世界泡须为同一批，采掘航线须为两个目标。实验成功后原量返还世界模型载体，并为本队登记证据。",
       "inputs": "受检物：世界模型载体×1；纸张2用于检测记录，基准样本循环使用",
       "formal_executor": "S03"
     },
@@ -1850,7 +1850,7 @@
       ],
       "facts": [],
       "precursor": "spatial_probe",
-      "ticks": 2040,
+      "ticks": 320,
       "energy_tier": 24,
       "provisional": false,
       "unlocks": [
@@ -1877,7 +1877,7 @@
         "drone_return"
       ],
       "precursor": "worn_work_drone",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [],
@@ -1902,7 +1902,7 @@
         "distinct_legacy_sources"
       ],
       "precursor": "world_mining_legacy_record",
-      "ticks": 1960,
+      "ticks": 294,
       "energy_tier": 22,
       "provisional": false,
       "unlocks": [],
@@ -1929,7 +1929,7 @@
         "imaginary_observation"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 2440,
+      "ticks": 366,
       "energy_tier": 24,
       "provisional": false,
       "unlocks": [
@@ -1960,7 +1960,7 @@
         "imaginary_anchor"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2480,
+      "ticks": 372,
       "energy_tier": 25,
       "provisional": false,
       "unlocks": [
@@ -1987,7 +1987,7 @@
         "energy_collection"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2480,
+      "ticks": 372,
       "energy_tier": 25,
       "provisional": false,
       "unlocks": [
@@ -2016,14 +2016,14 @@
         "hw_load"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2480,
+      "ticks": 372,
       "energy_tier": 25,
       "provisional": false,
       "unlocks": [
         "I41"
       ],
       "source": "遗留技术逆向实验室实物无损表征与检测",
-      "success": "实际负载扣费与产能回执对应，核验付款账户、有效运行量和拒绝无授权操作；余额截图不算证据；受检物原量返还，实验以机器真实结算为准",
+      "success": "核对电网的崩坏能注入记录，以及本人账户上一台 HK3 多方块在同一刻实际扣除 EU 与崩坏能的运行记录；受检物原量返还。",
       "inputs": "受检物：魂钢数据基板×1；纸张2用于检测记录，基准样本循环使用",
       "formal_executor": "S04"
     },
@@ -2047,17 +2047,17 @@
         "imaginary_anchor",
         "anchor_enhanced",
         "hw_injection",
-        "manual_dispatch"
+        "energy_dispatch"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 2520,
+      "ticks": 378,
       "energy_tier": 26,
       "provisional": false,
       "unlocks": [
         "I37"
       ],
       "source": "仿制神之键装配中心实物无损表征与检测",
-      "success": "真实完成局部扰动响应、停止与恢复验证并关联输入/能流记录；测试局限于装置和样件；受检物原量返还，实验以机器真实结算为准",
+      "success": "核对 I41 减耗期间一次真实扣电与出料的记录；受检物原量返还，实验按机器实际结算。",
       "inputs": "受检物：魂钢锚定组件×1；纸张2用于检测记录，基准样本循环使用",
       "formal_executor": "S04"
     },
@@ -2078,7 +2078,7 @@
         "world_maintenance"
       ],
       "precursor": "world_maintenance_specimen",
-      "ticks": 2520,
+      "ticks": 378,
       "energy_tier": 26,
       "provisional": false,
       "unlocks": [
@@ -2106,7 +2106,7 @@
         "composite_production"
       ],
       "precursor": "conducting_composite",
-      "ticks": 2520,
+      "ticks": 378,
       "energy_tier": 26,
       "provisional": false,
       "unlocks": [
@@ -2134,7 +2134,7 @@
         "prefabrication"
       ],
       "precursor": "world_maintenance_specimen",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2164,7 +2164,7 @@
         "composite_production"
       ],
       "precursor": "extreme_casting_material",
-      "ticks": 3840,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2193,7 +2193,7 @@
         "formal_communication"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2223,7 +2223,7 @@
         "circuit_packaging"
       ],
       "precursor": "etched_circuit_layer",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2250,7 +2250,7 @@
         "electromagnetic_test"
       ],
       "precursor": "polarized_electromagnetic_material",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2281,7 +2281,7 @@
         "recovery_heat"
       ],
       "precursor": "process_gas_filter",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2308,7 +2308,7 @@
         "cryogenic_test"
       ],
       "precursor": "cryogenic_condensed_material",
-      "ticks": 2560,
+      "ticks": 384,
       "energy_tier": 27,
       "provisional": false,
       "unlocks": [
@@ -2338,7 +2338,7 @@
         "world_maintenance"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2369,7 +2369,7 @@
         "gas_purification"
       ],
       "precursor": "recovered_fuel_casing_material",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2398,7 +2398,7 @@
         "ultra_reactor_load"
       ],
       "precursor": "extreme_casting_material",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2429,7 +2429,7 @@
         "simulation_stabilized"
       ],
       "precursor": "soulium_anchor_component",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2458,7 +2458,7 @@
         "binding_test"
       ],
       "precursor": "imitation_binding_core",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2488,7 +2488,7 @@
         "three_domains"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2600,
+      "ticks": 390,
       "energy_tier": 28,
       "provisional": false,
       "unlocks": [
@@ -2513,15 +2513,15 @@
         "RN-LTA"
       ],
       "facts": [
-        "manual_dispatch_multiple"
+        "energy_dispatch_multiple"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 2520,
+      "ticks": 378,
       "energy_tier": 26,
       "provisional": false,
       "unlocks": [],
       "source": "遗留技术逆向实验室实物无损表征与检测",
-      "success": "实际运行与手动开停产生可核对的多设备时间线，验证未授权/余额不足时不继续推进；不先启用待解锁自动优先级；受检物原量返还，实验以机器真实结算为准",
+      "success": "核对两台不同 HK3 多方块的扣电和出料记录；受检物原量返还，实验按机器实际结算。",
       "inputs": "受检物：魂钢数据基板×1；纸张2用于检测记录，基准样本循环使用",
       "formal_executor": "S04"
     },
@@ -2544,7 +2544,7 @@
         "three_domains"
       ],
       "precursor": "world_model_carrier",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [
@@ -2573,14 +2573,14 @@
         "cross_machine_order"
       ],
       "precursor": "industrial_work_drone",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [
         "W11"
       ],
       "source": "文明工程验收中心实物无损表征与检测",
-      "success": "不同设备完成同一订单关联工序，投入、产物和权限回执对应；研究前可手动交接，不要求已有支配之律者·千律·分布式工业统御阵自动统御；受检物原量返还，实验以机器真实结算为准",
+      "success": "核对文明工程验收中心确认的跨机生产记录；受检物原量返还，实验按机器实际结算。",
       "inputs": "受检物：工业作业无人机×1；纸张2用于检测记录，基准样本循环使用",
       "formal_executor": "S05"
     },
@@ -2603,7 +2603,7 @@
         "bounded_computation"
       ],
       "precursor": "imitation_corruption_core",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [
@@ -2634,7 +2634,7 @@
         "simulation_full_chain"
       ],
       "precursor": "world_model_carrier",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [
@@ -2667,7 +2667,7 @@
         "wonder_W14"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [],
@@ -2705,7 +2705,7 @@
         "cross_domain_report"
       ],
       "precursor": "soulium_data_substrate",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [
@@ -2733,7 +2733,7 @@
         "three_domain_difference"
       ],
       "precursor": "world_model_carrier",
-      "ticks": 3040,
+      "ticks": 456,
       "energy_tier": 29,
       "provisional": false,
       "unlocks": [],

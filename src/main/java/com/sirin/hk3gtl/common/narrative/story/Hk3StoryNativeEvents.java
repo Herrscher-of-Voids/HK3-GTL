@@ -37,7 +37,7 @@ public final class Hk3StoryNativeEvents {
 
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+        if (event.phase != TickEvent.Phase.END || PLACEMENTS.isEmpty()) return;
         var placements = List.copyOf(PLACEMENTS);
         PLACEMENTS.clear();
         for (var placed : placements) {

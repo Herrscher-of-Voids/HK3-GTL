@@ -5,7 +5,11 @@ import net.minecraftforge.fml.loading.LoadingModList;
 import net.minecraftforge.forgespi.language.MavenVersionAdapter;
 import org.apache.maven.artifact.versioning.VersionRange;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 
@@ -39,6 +43,8 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".Hk3WirelessDispatchHook"))
+            return bytecode(targetClassName.startsWith("com.gtladd.") ? "gtladditions" : "gtlsupb", targetClassName) != null;
         if (mixinClassName.endsWith(".Hk3CompleteGtPatternTransferMixin")
                 || mixinClassName.endsWith(".Hk3EncodingHelperAccess"))
             return supportsCompleteTransfer();
@@ -308,8 +314,44 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
     }
 
     @Override
-    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        if (!mixinClassName.endsWith(".Hk3WirelessDispatchHook")) return;
+        for (var method : targetClass.methods) {
+            if (!method.name.equals("handleWirelessTickInput")) continue;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call) || !call.name.equals("consumeEnergy")
+                        || !call.owner.endsWith("/IWirelessNetworkEnergyHandler")
+                        || !(call.desc.equals("(J)Z") || call.desc.equals("(Ljava/math/BigInteger;)Z"))) continue;
+                String amount = call.desc.equals("(J)Z") ? "J" : "Ljava/math/BigInteger;";
+                method.instructions.insertBefore(call, wirelessDiscount("chargeWireless", amount));
+                method.maxStack = Math.max(method.maxStack, 4);
+            }
+        }
+    }
 
     @Override
-    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        if (!mixinClassName.endsWith(".Hk3PowerLogicMixin") || LoadingModList.get().getModFileById("gtlsupb") == null) return;
+        for (var method : targetClass.methods) {
+            if (!method.name.endsWith("gtlsupb$settleBigEu")) continue;
+            for (var instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call) || !call.owner.equals("java/math/BigInteger")
+                        || !call.name.equals("signum") || !(call.getPrevious() instanceof VarInsnNode load)) continue;
+                var discount = wirelessDiscount("chargeSupbRemainder", "Ljava/math/BigInteger;");
+                discount.add(new InsnNode(Opcodes.DUP));
+                discount.add(new VarInsnNode(Opcodes.ASTORE, load.var));
+                method.instructions.insertBefore(call, discount);
+            }
+        }
+    }
+
+    // Mixin 0.8.5 不支持向接口默认方法注入回调。
+    private static InsnList wirelessDiscount(String name, String amount) {
+        var instructions = new InsnList();
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC,
+                "com/sirin/hk3gtl/common/dispatch/Hk3DispatchEfficiency", name,
+                "(" + amount + "Ljava/lang/Object;)" + amount, false));
+        return instructions;
+    }
 }

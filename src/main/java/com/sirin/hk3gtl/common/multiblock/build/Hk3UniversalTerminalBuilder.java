@@ -22,6 +22,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -210,7 +211,7 @@ public final class Hk3UniversalTerminalBuilder {
         Job job = JOBS.get(event.getServer());
         if (job == null) return;
         long begin = System.nanoTime();
-        long budget = Hk3W01BuildBudget.nanos(event.getServer().getAverageTickTime(),job.frameMillis);
+        long budget = Hk3W01BuildBudget.nanosTurbo(event.getServer().getAverageTickTime(),job.frameMillis);
         try {
             if (!job.valid()) { release(job, "HK3GTL终端任务中止；已完成部分保留。", true); return; }
             job.tick(begin + budget);
@@ -524,7 +525,7 @@ public final class Hk3UniversalTerminalBuilder {
             if (paused) return;
             if(stage==Stage.PREPARE) {
                 if(preparation==null) preparation=new Hk3BuildPreparation(plan::prepareStep,
-                        () -> !dismantle?new Hk3BuildOrder(plan,chunkCount,this::chunkAt):new Hk3BuildOrder(plan),plan::close);
+                        () -> new Hk3BuildOrder(plan,chunkCount,this::chunkAt),plan::close);
                 if(!preparation.done()) {
                     return;
                 }
@@ -540,12 +541,24 @@ public final class Hk3UniversalTerminalBuilder {
                 });
                 stage=Stage.BUILD;
                 buildStarted=System.nanoTime();
-                if(!dismantle) chunkWindow=new Hk3BuildChunkWindow(level,center.asLong());
+                chunkWindow=new Hk3BuildChunkWindow(level,center.asLong());
             }
             int tickPlaced=placed;
             long farSection=Long.MIN_VALUE;
             int steps = Hk3W01BuildBudget.BUILD_STEPS;
-            for (int n = 0; n < steps && System.nanoTime() < deadline; n++) {
+            int limit = Hk3W01BuildBudget.placementLimit(frameMillis);
+            ServerPlayer ownerPlayer = player();
+            if (ownerPlayer == null) return;
+            java.util.function.IntToLongFunction chunkAtFn = at -> {
+                worldPos(dismantle ? order.dismantleIndex(at) : order.index(at), lookAheadPos);
+                return ChunkPos.asLong(lookAheadPos.getX() >> 4, lookAheadPos.getZ() >> 4);
+            };
+            java.util.function.IntUnaryOperator nextChunkFn = dismantle ? order::dismantleNextChunkIndex : order::nextChunkIndex;
+            long lastChunkKey = Long.MIN_VALUE;
+            LevelChunk chunk = null;
+            materials.beginTick();
+            try {
+            for (int n = 0; n < steps && ((n & 15) != 0 || System.nanoTime() < deadline); n++) {
                 if (JOBS.get(level.getServer()) != this) return;
                 if (cursor >= plan.size()) {
                     report();
@@ -556,27 +569,30 @@ public final class Hk3UniversalTerminalBuilder {
                 if(prepared==null) { pipelineWaitTicks++;report();return; }
                 int index=prepared.index();
                 pos.set(prepared.x(),prepared.y(),prepared.z());
-                if (chunkWindow!=null) {
-                    if(!chunkWindow.ready(cursor,plan.size(),at -> {
-                        worldPos(order.index(at),lookAheadPos);
-                        return ChunkPos.asLong(lookAheadPos.getX()>>4,lookAheadPos.getZ()>>4);
-                    },order::nextChunkIndex)) {chunkWaitTicks++;return;}
-                } else if (!ensureChunk(pos)) {chunkWaitTicks++;return;}
+                long chunkKey = ChunkPos.asLong(prepared.x() >> 4, prepared.z() >> 4);
+                if (chunkKey != lastChunkKey) {
+                    chunk = chunkWindow.readyChunk(cursor, plan.size(), chunkAtFn, nextChunkFn);
+                    if (chunk == null) {chunkWaitTicks++;return;}
+                    lastChunkKey = chunkKey;
+                }
                 BlockState expected = prepared.state();
-                BlockState present = level.getBlockState(pos);
+                BlockState present = chunk.getBlockState(pos);
                 if(!dismantle && (Hk3BuildState.matches(present,expected)||pos.equals(center)))
                     if(plan.captureFarView())com.sirin.hk3gtl.common.farview.Hk3FarViewData.observe(level,pos,present);
                 if (dismantle) {
                     if (removal.matches(plan,index,pos,present,expected)) {
-                        ServerPlayer ownerPlayer = player();
-                        if (!removal.permitted(ownerPlayer,pos)) { pause("无权拆除：" + pos.toShortString()); return; }
-                        if (JOBS.get(level.getServer()) != this || !valid()) return;
-                        if (level.getBlockState(pos) != present || !removal.matches(plan,index,pos,present,expected)) continue;
-                        if (!removal.remove(ownerPlayer,pos.immutable(),present,materials,
-                                () -> JOBS.get(level.getServer()) == this && valid())) {
+                        if (!removal.permitted(ownerPlayer,pos,present)) { pause("无权拆除：" + pos.toShortString()); return; }
+                        if (JOBS.get(level.getServer()) != this || !validFast(ownerPlayer,n)) return;
+                        if (chunk.getBlockState(pos) != present) continue;
+                        int stepIndex = n;
+                        if (!removal.remove(ownerPlayer,pos.immutable(),present,chunk,materials,
+                                () -> JOBS.get(level.getServer()) == this && validFast(ownerPlayer,stepIndex))) {
                             pause("拆除失败或目标已变化：" + pos.toShortString()); return;
                         }
                         placed++;
+                        if (placed - tickPlaced >= limit) {
+                            advance();report();return;
+                        }
                     }
                     advance(); continue;
                 }
@@ -592,7 +608,6 @@ public final class Hk3UniversalTerminalBuilder {
                                 + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(present.getBlock()));
                         return;
                     }
-                    ServerPlayer ownerPlayer = player();
                     if (!level.mayInteract(ownerPlayer, pos) || !ownerPlayer.mayUseItemAt(pos, Direction.UP, ownerPlayer.getMainHandItem())) {
                         pause("没有权限在 " + pos.toShortString() + " 建造。"); return;
                     }
@@ -620,10 +635,10 @@ public final class Hk3UniversalTerminalBuilder {
                                 rollbackMessage = "方块放置失败，已退还该格材料。";
                             } else if (ForgeEventFactory.onBlockPlace(ownerPlayer, before, Direction.UP)) {
                                 rollbackMessage = "放置保护拒绝该位置，已退还该格材料。";
-                            } else if (JOBS.get(level.getServer()) != this || !valid()) {
+                            } else if (JOBS.get(level.getServer()) != this || !validFast(ownerPlayer,n)) {
                                 rollbackMessage = "建造在放置回调中被取消或控制器状态改变，该格已回退。";
                                 stop = true;
-                            } else if (!Hk3BuildState.matches(level.getBlockState(pos),expected))
+                            } else if (!Hk3BuildState.matches(chunk.getBlockState(pos),expected))
                                 rollbackMessage = "放置后方块状态不符，已退还该格材料。";
                             else if (ownerPlayer.isCreative() && plan.tag(index) != null) {
                                 var entity = level.getBlockEntity(pos);
@@ -652,7 +667,7 @@ public final class Hk3UniversalTerminalBuilder {
                             return;
                         }
                         reservation.commit(); placed++;
-                        if(placed-tickPlaced >= Hk3W01BuildBudget.placementLimit(frameMillis)) {
+                        if(placed-tickPlaced >= limit) {
                             advance();report();return;
                         }
                     }
@@ -660,6 +675,14 @@ public final class Hk3UniversalTerminalBuilder {
                 advance();
             }
             report();
+            } finally {
+                materials.endTick();
+            }
+        }
+
+        private boolean validFast(ServerPlayer ownerPlayer, int step) {
+            if ((step & 63) == 0) return JOBS.get(level.getServer()) == this && valid();
+            return !controller.isInValid() && ownerPlayer.isAlive() && ownerPlayer.level() == level;
         }
 
         private record PreparedCell(int index,int x,int y,int z,BlockState state) {}

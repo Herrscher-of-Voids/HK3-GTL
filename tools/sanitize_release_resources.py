@@ -46,31 +46,44 @@ def strip_image_history(path):
         path.write_bytes(public)
 
 
-def sanitize(root):
-    data = root / 'data/hk3gtl'
-    assets = root / 'assets/hk3gtl'
-    for pattern, fields in [('structures/approved/*.json', STRUCTURE_FIELDS), ('compact_architecture/*.json', COMPACT_FIELDS)]:
-        for path in data.glob(pattern):
-            transform(path, lambda value: select(value, fields))
-    for name in ART_REPORTS:
-        (data / 'catalog' / (name + '.json')).unlink(missing_ok=True)
-    for directory, pattern in ((assets / 'models', '*.json'), (assets / 'textures', '*.mcmeta'),
-                               (root / 'data/forge/tags', '*.json'), (root / 'data/gtceu/tags', '*.json')):
-        for path in directory.rglob(pattern):
-            transform(path, lambda value: without(value, {'_history'}))
-    for path in assets.rglob('*.png'):
+DATA = Path('data/hk3gtl')
+ASSETS = Path('assets/hk3gtl')
+TEXTURES = ASSETS / 'textures'
+STRIPPED_FIELDS = {
+    DATA / 'research/approved_industrial_processes.json': {'source'},
+    DATA / 'research/industrial_processes.json': {'balance_note'},
+    DATA / 'research/research_execution.json': {'structure_approval'},
+    ASSETS / 'models/scene/cocoon_review.json': {'_history', 'runtime_provenance', 'description'},
+    ASSETS / 'narrative/approved.json': {'source'},
+}
+
+
+def sanitize_file(path, name, skip_textures=False):
+    if name.is_relative_to(TEXTURES) and skip_textures:
+        return
+    if name.parent == DATA / 'catalog' and name.suffix == '.json' and name.stem in ART_REPORTS:
+        path.unlink()
+    elif name == DATA / 'catalog/world_bubble_resources.json':
+        transform(path, lambda value: select(value,
+            {'schema', 'profile', 'version', 'sampling', 'roots', 'processed', 'remaining', 'catalog_hash'}))
+    elif name.suffix == '.json' and name.parent in (DATA / 'structures/approved', DATA / 'compact_architecture'):
+        fields = COMPACT_FIELDS if name.parent.name == 'compact_architecture' else STRUCTURE_FIELDS
+        transform(path, lambda value: select(value, fields))
+    elif name in STRIPPED_FIELDS:
+        transform(path, lambda value: without(value, STRIPPED_FIELDS[name]))
+    elif ((name.suffix == '.json' and any(name.is_relative_to(directory) for directory in
+            (ASSETS / 'models', Path('data/forge/tags'), Path('data/gtceu/tags')))) or
+            (name.is_relative_to(TEXTURES) and name.suffix == '.mcmeta')):
+        transform(path, lambda value: without(value, {'_history'}))
+    elif name.suffix == '.png' and name.is_relative_to(ASSETS):
         strip_image_history(path)
-    transform(data / 'catalog/world_bubble_resources.json', lambda value: select(value,
-        {'schema', 'profile', 'version', 'sampling', 'roots', 'processed', 'remaining', 'catalog_hash'}))
-    for path, fields in (
-        (data / 'research/approved_industrial_processes.json', {'source'}),
-        (data / 'research/industrial_processes.json', {'balance_note'}),
-        (data / 'research/research_execution.json', {'structure_approval'}),
-        (assets / 'models/scene/cocoon_review.json', {'runtime_provenance', 'description'}),
-        (assets / 'narrative/approved.json', {'source'}),
-    ):
-        transform(path, lambda value: without(value, fields))
+
+
+def sanitize(root, skip_textures=False):
+    for path in root.rglob('*'):
+        if path.is_file():
+            sanitize_file(path, path.relative_to(root), skip_textures)
 
 
 if __name__ == '__main__':
-    sanitize(Path(sys.argv[1]))
+    sanitize(Path(sys.argv[1]), "--skip-textures" in sys.argv[2:])

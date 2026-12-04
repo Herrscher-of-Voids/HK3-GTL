@@ -95,8 +95,12 @@ public final class HonkaiWirelessSavedData extends SavedData {
         return Hk3SavedDataGuard.get(server, DATA_NAME, HonkaiWirelessSavedData::load, HonkaiWirelessSavedData::new);
     }
 
-    public synchronized BigInteger getAmount(UUID playerId) {
+    public BigInteger getAmount(UUID playerId) {
         return playerId == null ? BigInteger.ZERO : pools.getOrDefault(playerId, BigInteger.ZERO);
+    }
+
+    public boolean hasPendingRefunds() {
+        return !pendingRefunds.isEmpty();
     }
 
     public synchronized boolean reserve(UUID playerId, BigInteger amount, Hk3EnergyTick tick) {

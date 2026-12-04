@@ -17,16 +17,20 @@ public final class Hk3RefundJournal {
     private Hk3RefundJournal() {}
 
     public static Hk3EnergyTick open(MetaMachine machine) {
-        var target = Hk3RefundTarget.capture(machine);
-        var data = HonkaiWirelessNetwork.journalData(target.server());
-        String key = Hk3RefundTarget.key(machine);
-        if (data.pendingRefund(key) != null) throw new IllegalStateException("旧退款未完成，禁止开启新工作");
-        return new Hk3EnergyTick(checkpoint(data, key, target.address()));
+        var id = Hk3RefundTarget.ensureLoaded(machine);
+        var data = HonkaiWirelessNetwork.journalData(id.server());
+        if (data.hasPendingRefunds() && data.pendingRefund(id.key()) != null)
+            throw new IllegalStateException("旧退款未完成，禁止开启新工作");
+        return new Hk3EnergyTick(pending -> {
+            if (pending.isEmpty() && !data.hasPendingRefunds()) return;
+            checkpoint(data, id.key(), id.address()).accept(pending);
+        });
     }
 
     public static Hk3EnergyTick resume(MetaMachine machine) {
         MinecraftServer server = machine.getLevel().getServer();
         var data = HonkaiWirelessNetwork.journalData(server);
+        if (!data.hasPendingRefunds()) return null;
         String key = Hk3RefundTarget.key(machine);
         var pending = data.pendingRefund(key);
         if (pending == null) return null;
@@ -38,7 +42,10 @@ public final class Hk3RefundJournal {
 
     static Consumer<List<Runnable>> checkpoint(HonkaiWirelessSavedData data, String key, CompoundTag controller) {
         return pending -> {
-            if (pending.isEmpty()) { data.putPendingRefund(key, controller, null); return; }
+            if (pending.isEmpty()) {
+                if (data.hasPendingRefunds()) data.putPendingRefund(key, controller, null);
+                return;
+            }
             var row = new CompoundTag();
             row.putInt("Version", 1);
             row.putString("Key", key);

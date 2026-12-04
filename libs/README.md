@@ -21,6 +21,7 @@
 - `gtladditions-3.3.jar`
 - `gtlcore-1.2.3.3-fix4.jar`
 - `gtmthings-1.3.5.b.jar`
+- `jei-1.20.1-forge-15.49.0.200.jar`
 - `kotlinforforge-4.11.0-all.jar`
 - `kubejs-forge-2001.6.5-build.26.jar`
 - `ldlib-forge-1.20.1-1.0.33.b.jar`

@@ -6,7 +6,7 @@ import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.sirin.hk3gtl.common.research.Hk3RecipeAccess;
-import com.sirin.hk3gtl.common.research.Hk3CrossMachineOrders;
+import com.sirin.hk3gtl.common.research.Hk3DispatchResearch;
 import com.sirin.hk3gtl.common.research.Hk3RecipeEnvironment;
 import com.sirin.hk3gtl.common.research.Hk3ResearchHwLoad;
 import com.sirin.hk3gtl.common.capability.Hk3EnergyTick;
@@ -36,16 +36,51 @@ public class Hk3RecipeLogic extends RecipeLogic {
             () -> Component.translatable("hk3gtl.machine.energy_scope_required"));
     private Hk3EnergyTick energyTick;
     private Hk3ResearchHwLoad hwLoad;
+    private final boolean eggAnchor;
     private boolean workingScope;
     private boolean tickHandled;
     private boolean tickSucceeded;
     private long lastFailureLog;
+    private int idleTicks;
+    private int idleDelay;
 
-    public Hk3RecipeLogic(IRecipeLogicMachine machine) { super(machine); }
+    public Hk3RecipeLogic(IRecipeLogicMachine machine) {
+        super(machine);
+        this.eggAnchor = machine instanceof com.sirin.hk3gtl.common.machine.research.Hk3ResearchProcessMachine process
+                && "I35".equals(process.researchRole());
+    }
+
+    protected boolean pendingLookup() { return false; }
+
+    @Override public void markLastRecipeDirty() {
+        idleDelay = 0;
+        idleTicks = 0;
+        super.markLastRecipeDirty();
+    }
+
+    @Override public void resetRecipeLogic() {
+        idleDelay = 0;
+        idleTicks = 0;
+        super.resetRecipeLogic();
+    }
 
     @Override public void serverTick() {
         if (!isIdle() && !isSuspend() && Hk3ProbabilitySupport.AVAILABLE
                 && com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilityOrderService.retireCompleted(this)) return;
+        if (isIdle() && !isSuspend() && lastRecipe == null && !recipeDirty && !pendingLookup()
+                && machine.keepSubscribing()) {
+            if (getMachine().getOffsetTimer() % 5 != 0) return;
+            if (idleDelay > 0 && (idleTicks += 5) < idleDelay) return;
+            idleTicks = 0;
+            super.serverTick();
+            if (isIdle() && lastRecipe == null && !recipeDirty && !pendingLookup())
+                idleDelay = idleDelay == 0 ? 20 : Math.min(100, idleDelay * 2);
+            else
+                idleDelay = 0;
+            return;
+        }
+        idleDelay = 0;
+        idleTicks = 0;
         super.serverTick();
     }
 
@@ -70,13 +105,14 @@ public class Hk3RecipeLogic extends RecipeLogic {
     }
 
     @Override protected boolean handleRecipeIO(GTRecipe recipe, com.gregtechceu.gtceu.api.capability.recipe.IO io) {
-        if (Hk3ProbabilitySupport.AVAILABLE) {
-            Boolean result = com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilityOrderService.input(this, recipe, io);
-            if (result != null) return result;
+        Boolean special = Hk3ProbabilitySupport.AVAILABLE
+                ? com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilityOrderService.input(this, recipe, io) : null;
+        boolean handled = special != null ? special : super.handleRecipeIO(recipe, io);
+        if (handled) {
+            var load = (Hk3WorkableMultiblockMachine) getMachine();
+            if (io == IO.IN) Hk3DispatchResearch.started(load, recipe);
+            else if (io == IO.OUT) Hk3DispatchResearch.settled(load, recipe);
         }
-        boolean handled = super.handleRecipeIO(recipe, io);
-        if (handled && io == IO.IN)
-            Hk3CrossMachineOrders.started((Hk3WorkableMultiblockMachine) getMachine(), recipe);
         return handled;
     }
 
@@ -113,7 +149,8 @@ public class Hk3RecipeLogic extends RecipeLogic {
             return;
         }
         workingScope = true;
-        hwLoad = new Hk3ResearchHwLoad((Hk3WorkableMultiblockMachine) getMachine());
+        if (hwLoad == null) hwLoad = new Hk3ResearchHwLoad((Hk3WorkableMultiblockMachine) getMachine());
+        else hwLoad.reset();
         tickHandled = false;
         tickSucceeded = false;
         int before = progress;
@@ -125,7 +162,6 @@ public class Hk3RecipeLogic extends RecipeLogic {
         } finally {
             // 原版GT及指定GTLCore均在IO成功、onWorking通过后恰好推进一次。
             workingScope = false;
-            hwLoad = null;
             reportFailure(energyTick.failure());
             if (energyTick.settled()) energyTick = null;
             else setWaiting(Component.translatable("hk3gtl.machine.energy_refund_pending"));
@@ -147,12 +183,11 @@ public class Hk3RecipeLogic extends RecipeLogic {
         // 未接入工作票据的外部推进器已拒绝；正常路径仍保留只读研究和环境判定。
         try {
             var machine = getMachine();
-            var power = Hk3RecipePower.check(recipe, this);
-            if (!power.isSuccess()) return power;
             if (Hk3RecipeAccess.blocks(recipe, machine)
                     || Hk3RecipeEnvironment.throttlesByGaze(machine)) return PAUSED;
         } catch (RuntimeException unavailable) { return PAUSED; }
-        var result = recipe.hasTick() ? recipe.matchTickRecipe((IRecipeLogicMachine) getMachine()) : GTRecipe.ActionResult.SUCCESS;
+        var result = recipe.hasTick() ? recipe.matchTickRecipe((IRecipeLogicMachine) getMachine())
+                : Hk3RecipePower.check(recipe, this);
         if (!result.isSuccess()) return result;
         if (getMachine() instanceof IDualEnergyConsumer consumer) {
             BigInteger cost = Hk3DualEnergyCosts.getMergedCost(recipe);
@@ -161,28 +196,33 @@ public class Hk3RecipeLogic extends RecipeLogic {
             var owner = consumer.getDualEnergyOwner();
             if (!HonkaiWirelessNetwork.reserve(owner, cost, energyTick)) return NO_HONKAI;
             hwLoad.honkai(owner, cost);
-            if (cost.signum() > 0) {
-                BigInteger committedCost = cost;
-                energyTick.onCommit(() -> Hk3EggEnergy.paid(getMachine(), owner, true));
-                energyTick.onCommit(() -> com.sirin.hk3gtl.common.dispatch.Hk3EnergyDispatch.paid(getMachine(), owner, committedCost, recipe));
-            }
+            if (cost.signum() > 0) energyTick.onCommit(() -> Hk3EggEnergy.paid(getMachine(), owner, true));
         }
-        GTRecipe tickRecipe = recipe;
-        if (Hk3RecipePower.marked(recipe) || Hk3RecipePower.hasExactCost(recipe)) {
-            if (!Hk3RecipePower.pay(recipe, this)) return COMMIT_FAILED;
-            tickRecipe = Hk3RecipePower.withoutEU(recipe);
+        boolean grid = Hk3RecipePower.usesPlayerGrid(recipe, this);
+        if (grid && !Hk3RecipePower.hasNonEuTick(recipe)) {
+            if (!handleTickRecipeIO(recipe, IO.IN)) return COMMIT_FAILED;
+        } else if (recipe.hasTick()) {
+            if (grid && !Hk3RecipePower.payPlayerGrid(recipe, this)) return COMMIT_FAILED;
+            GTRecipe tickRecipe = grid ? Hk3RecipePower.withoutEU(recipe) : recipe;
+            result = Hk3MaterialTick.run(energyTick, tickRecipe, this,
+                    () -> commitTick(() -> GTRecipe.ActionResult.SUCCESS,
+                            () -> handleTickRecipeIO(tickRecipe, IO.IN),
+                            () -> handleTickRecipeIO(tickRecipe, IO.OUT)));
         }
-        GTRecipe finalTickRecipe = tickRecipe;
-        result = recipe.hasTick() ? Hk3MaterialTick.run(energyTick, finalTickRecipe, this,
-                () -> commitTick(() -> GTRecipe.ActionResult.SUCCESS,
-                        () -> handleTickRecipeIO(finalTickRecipe, IO.IN),
-                        () -> handleTickRecipeIO(finalTickRecipe, IO.OUT))) : GTRecipe.ActionResult.SUCCESS;
         tickSucceeded = result.isSuccess();
         if (tickSucceeded) {
-            energyTick.onCommit(() -> Hk3EggEnergy.worked(getMachine()));
-            energyTick.onCommit(() -> hwLoad.worked(recipe));
+            if (eggAnchor) energyTick.onCommit(() -> Hk3EggEnergy.worked(getMachine()));
+            hwLoad.observe(recipe, energyTick);
         }
         return result;
+    }
+
+    @Override
+    protected boolean handleTickRecipeIO(GTRecipe recipe, IO io) {
+        // 只耗 EU 的配方仍经过各机器的每刻输入检查。
+        if (io == IO.IN && Hk3RecipePower.usesPlayerGrid(recipe, this) && !Hk3RecipePower.hasNonEuTick(recipe))
+            return Hk3RecipePower.payPlayerGrid(recipe, this);
+        return super.handleTickRecipeIO(recipe, io);
     }
 
     /** 不改写原失败原因；失败输入不能执行输出，回调异常不伪装成功。 */

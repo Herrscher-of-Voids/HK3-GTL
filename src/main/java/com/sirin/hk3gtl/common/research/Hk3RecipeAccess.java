@@ -15,15 +15,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class Hk3RecipeAccess {
+    private static final Hk3ResearchRequirementPolicy.Requirements EMPTY =
+            new Hk3ResearchRequirementPolicy.Requirements(List.of(), List.of());
+
     private Hk3RecipeAccess() {}
 
     public static Hk3ResearchRequirementPolicy.Requirements effectiveRequirements(GTRecipe recipe) {
-        if (recipe == null) return Hk3ResearchRequirementPolicy.collect(
-                List.of(), List.of(), false, Hk3RecipeResearchGate::isCurrentResearchId);
+        if (recipe == null) return EMPTY;
+        var registered = Hk3RecipeResearchGate.getAllRequiredResearch(recipe.id);
+        boolean hasMeta = recipe.data != null && recipe.data.contains(Hk3ResearchRequirementPolicy.METADATA_KEY);
+        boolean merged = recipe.data != null && recipe.data.getBoolean("hk3gtlMergedPlan");
+        if (!hasMeta && !merged && registered.isEmpty()) return EMPTY;
         var batch = new ArrayList<Object>();
-        boolean malformed = recipe.data != null && recipe.data.getBoolean("hk3gtlMergedPlan")
-                && !recipe.data.contains(Hk3ResearchRequirementPolicy.METADATA_KEY);
-        if (recipe.data != null && recipe.data.contains(Hk3ResearchRequirementPolicy.METADATA_KEY)) {
+        boolean malformed = merged && !hasMeta;
+        if (hasMeta) {
             var raw = recipe.data.get(Hk3ResearchRequirementPolicy.METADATA_KEY);
             if (raw instanceof ListTag list) {
                 if (list.getElementType() != Tag.TAG_END && list.getElementType() != Tag.TAG_STRING)
@@ -34,7 +39,7 @@ public final class Hk3RecipeAccess {
                 }
             } else malformed = true;
         }
-        return Hk3ResearchRequirementPolicy.collect(Hk3RecipeResearchGate.getAllRequiredResearch(recipe.id),
+        return Hk3ResearchRequirementPolicy.collect(registered,
                 batch, malformed, Hk3RecipeResearchGate::isCurrentResearchId);
     }
 

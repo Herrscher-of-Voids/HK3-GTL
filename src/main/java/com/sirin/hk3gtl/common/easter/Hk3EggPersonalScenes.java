@@ -59,12 +59,13 @@ public final class Hk3EggPersonalScenes {
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p)reset(p);}
     private static void reset(ServerPlayer p){var s=Hk3EggRuntime.state(p);for(var k:new String[]{"teleportWalk","teleportWalkDim","personalTick"})s.remove(k);}
     @SubscribeEvent public static void tick(TickEvent.PlayerTickEvent e){
-        if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;var s=Hk3EggRuntime.state(p);long now=p.server.overworld().getGameTime();
-        var previous=new net.minecraft.world.phys.Vec3(s.getDouble("personalX"),s.getDouble("personalY"),s.getDouble("personalZ"));var delta=p.position().subtract(previous);
-        if(s.contains("teleportWalk")){
-            if(s.getLong("personalTick")!=now-1||!s.getString("teleportWalkDim").equals(p.level().dimension().location().toString())||delta.lengthSqr()>2.25||p.getAbilities().flying||p.isPassenger())s.remove("teleportWalk");
-            else if(p.onGround()){double distance=s.getDouble("teleportWalk")+Math.sqrt(delta.x*delta.x+delta.z*delta.z);if(distance>15)s.remove("teleportWalk");else s.putDouble("teleportWalk",distance);}
-        }
+        if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;
+        var s=Hk3EggRuntime.state(p);
+        if(!s.contains("teleportWalk"))return;
+        long now=p.server.overworld().getGameTime();
+        double dx=p.getX()-s.getDouble("personalX"),dy=p.getY()-s.getDouble("personalY"),dz=p.getZ()-s.getDouble("personalZ");
+        if(s.getLong("personalTick")!=now-1||!s.getString("teleportWalkDim").equals(p.level().dimension().location().toString())||dx*dx+dy*dy+dz*dz>2.25||p.getAbilities().flying||p.isPassenger())s.remove("teleportWalk");
+        else if(p.onGround()){double distance=s.getDouble("teleportWalk")+Math.sqrt(dx*dx+dz*dz);if(distance>15)s.remove("teleportWalk");else s.putDouble("teleportWalk",distance);}
         s.putDouble("personalX",p.getX());s.putDouble("personalY",p.getY());s.putDouble("personalZ",p.getZ());s.putLong("personalTick",now);
     }
     public static void teleported(ServerPlayer p){var s=Hk3EggRuntime.state(p);s.putDouble("teleportWalk",0);s.putString("teleportWalkDim",p.level().dimension().location().toString());s.putDouble("personalX",p.getX());s.putDouble("personalY",p.getY());s.putDouble("personalZ",p.getZ());s.putLong("personalTick",p.server.overworld().getGameTime());}

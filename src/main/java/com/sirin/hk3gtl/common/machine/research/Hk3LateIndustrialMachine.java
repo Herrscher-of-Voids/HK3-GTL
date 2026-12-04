@@ -7,6 +7,7 @@ import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.recipe.logic.OCParams;
 import com.gregtechceu.gtceu.api.recipe.logic.OCResult;
 import com.sirin.hk3gtl.common.constants.Hk3Values;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.Hk3ResearchProcessPlans;
 import com.sirin.hk3gtl.common.recipe.Hk3ResearchProcessTypes;
 import com.sirin.hk3gtl.common.research.Hk3ResearchRecipeRuntime;
@@ -18,11 +19,15 @@ import com.sirin.hk3gtl.mixin.overview.Hk3RecipeLogicOverviewAccessor;
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import java.math.BigInteger;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import org.gtlcore.gtlcore.api.recipe.RecipeRunnerHelper;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -35,13 +40,50 @@ public class Hk3LateIndustrialMachine extends Hk3ResearchProcessMachine {
             .collect(Collectors.toUnmodifiableMap(Hk3ResearchProcessPlans.Plan::role, Hk3ResearchProcessPlans.Plan::energyTier, Math::max));
     private static final Set<String> WORLD_TASKS = Set.of("I26", "I27", "I28", "I29", "I30", "I31");
 
+    private UUID dispatchTeam;
+
     public Hk3LateIndustrialMachine(IMachineBlockEntity holder, String role) {
         super(holder, role);
     }
 
     @Override public void onLoad() {
         super.onLoad();
+        updateDispatch(isFormed());
         if (!isRemote() && worldTaskRole()) subscribeServerTick(this::deliverWorldOutputs);
+    }
+
+    @Override public void onStructureFormed() {
+        super.onStructureFormed();
+        updateDispatch(isFormed());
+    }
+
+    @Override public void onStructureInvalid() {
+        updateDispatch(false);
+        super.onStructureInvalid();
+    }
+
+    @Override public void onPartUnload() {
+        updateDispatch(false);
+        super.onPartUnload();
+    }
+
+    @Override public void onUnload() {
+        updateDispatch(false);
+        super.onUnload();
+    }
+
+    @Override public boolean rebindResearchTeam(ServerPlayer actor, UUID target) {
+        if (!super.rebindResearchTeam(actor, target)) return false;
+        updateDispatch(isFormed() && !getMultiblockState().hasError());
+        return true;
+    }
+
+    private void updateDispatch(boolean formed) {
+        if (!researchRole().equals("I41") || !(getLevel() instanceof ServerLevel level)) return;
+        UUID active = formed ? getResearchTeamUUID() : null;
+        if (Objects.equals(active, dispatchTeam)) return;
+        Hk3DispatchEfficiency.update(level.getServer(), dispatchTeam, active);
+        dispatchTeam = active;
     }
 
     private void deliverWorldOutputs() {
@@ -53,10 +95,6 @@ public class Hk3LateIndustrialMachine extends Hk3ResearchProcessMachine {
     }
 
     @Override public int getTier() { return getDefinition().getTier(); }
-    @Override public com.lowdragmc.lowdraglib.gui.modular.ModularUI createUI(net.minecraft.world.entity.player.Player player) {
-        return researchRole().equals("I41") && !player.isShiftKeyDown()
-                ? com.sirin.hk3gtl.common.dispatch.Hk3EnergyDispatchUI.create(this, player) : super.createUI(player);
-    }
     private int processTier() {
         return PROCESS_TIERS.getOrDefault(researchRole(), getTier());
     }
@@ -208,6 +246,7 @@ public class Hk3LateIndustrialMachine extends Hk3ResearchProcessMachine {
     }
 
     @Override public void onMachineRemoved() {
+        updateDispatch(false);
         cancelWorldTask(getRecipeLogic().getLastRecipe());
         super.onMachineRemoved();
     }

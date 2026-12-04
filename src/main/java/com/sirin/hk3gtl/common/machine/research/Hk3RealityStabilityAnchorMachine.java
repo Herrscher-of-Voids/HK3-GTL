@@ -12,6 +12,7 @@ import com.sirin.hk3gtl.common.constants.Hk3Values;
 import com.sirin.hk3gtl.common.gaze.Hk3ResearchSuppression;
 import com.sirin.hk3gtl.common.registration.Hk3IndustrialContent;
 import com.sirin.hk3gtl.common.recipe.Hk3ResearchProcessTypes;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PowerPorts;
 import com.sirin.hk3gtl.common.research.Hk3ResearchData;
@@ -80,7 +81,7 @@ public final class Hk3RealityStabilityAnchorMachine extends Hk3LateIndustrialMac
             return;
         }
         boolean enhanced = enhancementAvailable();
-        long cost = Hk3Values.VA_LONG[enhanced ? Hk3Tiers.QSV : GTValues.MAX];
+        long cost = Hk3DispatchEfficiency.charge(this, Hk3Values.VA_LONG[enhanced ? Hk3Tiers.QSV : GTValues.MAX]);
         var payment = Hk3RefundJournal.open(this);
         boolean committed = false;
         try {

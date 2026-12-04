@@ -7,6 +7,7 @@ import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.mojang.logging.LogUtils;
 import com.sirin.hk3gtl.common.easter.Hk3EggProduction;
+import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.sirin.hk3gtl.common.machine.research.Hk3HonkaiAbsorptionMachine;
 import com.sirin.hk3gtl.common.machine.research.Hk3LiquidProcessMachine;
 import com.sirin.hk3gtl.common.machine.research.Hk3SpectrumAnalysisMachine;
@@ -29,10 +30,8 @@ public final class Hk3ProductionOutput {
     }
 
     public static void settled(IRecipeLogicMachine machine, GTRecipe recipe) {
-        if (machine instanceof com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine load) {
-            com.sirin.hk3gtl.common.dispatch.Hk3EnergyDispatch.settled(load, recipe);
-            Hk3CrossMachineOrders.settled(load, recipe);
-        }
+        if (machine instanceof Hk3WorkableMultiblockMachine load)
+            Hk3DispatchResearch.settled(load, recipe);
         recordOutput(machine, recipe);
         Hk3OutputReceiptDispatch.dispatch(true, () -> Hk3EggProduction.settled(machine, recipe),
                 failure -> LogUtils.getLogger().error("HK3GTL真实输出后的工业彩蛋记录失败", failure));

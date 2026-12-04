@@ -39,7 +39,7 @@ def matches(path, entry):
     return path.is_file() and path.stat().st_size == entry['bytes'] and digest(path) == entry['sha256']
 
 
-def restore(root):
+def restore(root, keep_existing=False):
     root = root.resolve()
     manifest = root / ARCHIVE_DIR / 'manifest.json'
     if not manifest.exists():
@@ -62,11 +62,14 @@ def restore(root):
         for key in ['sha256', 'archive_sha256']:
             if not isinstance(entry.get(key), str) or not re.fullmatch('[0-9a-f]{64}', entry[key]):
                 raise ValueError('蓝图校验值无效：' + key)
+        seen.add(target)
+        if keep_existing and target.is_file():
+            entries.append((entry, target, archive))
+            continue
         if not archive.is_file() or digest(archive) != entry['archive_sha256']:
             raise ValueError('压缩蓝图缺失或校验失败：' + str(archive))
         if target.exists() and not matches(target, entry):
             raise ValueError('保留本地修改，拒绝覆盖蓝图：' + str(target))
-        seen.add(target)
         entries.append((entry, target, archive))
     restored = unchanged = 0
     for entry, target, archive in entries:
@@ -168,10 +171,12 @@ def self_test():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true', help='仅在临时目录自测，不读取真实蓝图')
-    if parser.parse_args().self_test:
+    parser.add_argument('--keep-existing', action='store_true', help='仅从归档补齐缺失的蓝图')
+    args = parser.parse_args()
+    if args.self_test:
         self_test()
     else:
         try:
-            print(json.dumps(restore(Path(__file__).resolve().parents[1])))
+            print(json.dumps(restore(Path(__file__).resolve().parents[1], args.keep_existing)))
         except (ValueError, OSError, EOFError) as error:
             raise SystemExit('蓝图恢复失败：' + str(error))

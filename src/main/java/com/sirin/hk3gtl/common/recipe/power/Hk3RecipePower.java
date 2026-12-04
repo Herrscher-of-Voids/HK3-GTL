@@ -8,15 +8,14 @@ import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMa
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
-import com.hepdd.gtmthings.api.misc.WirelessEnergyManager;
 import com.sirin.hk3gtl.common.constants.Hk3Values;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.capability.Hk3GridEnergyPayment;
 import com.sirin.hk3gtl.common.capability.Hk3EnergyTick;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
 import com.sirin.hk3gtl.common.capability.HonkaiWirelessNetwork;
 import com.sirin.hk3gtl.common.machine.Hk3RecipeLogic;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
-import com.sirin.hk3gtl.common.machine.trait.Hk3PlayerGridEnergyTrait;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -40,6 +39,17 @@ public final class Hk3RecipePower {
     private static final String INVALID_KEY = "hk3_invalid_power";
     private static final ThreadLocal<RecipeLogic> ISOLATED = new ThreadLocal<>();
     private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
+    private static final ClassValue<Boolean> SUPPORTED_LOGIC = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) {
+            try {
+                return Hk3PowerWork.class.isAssignableFrom(type)
+                        && type.getMethod("handleRecipeWorking").getDeclaringClass() == RecipeLogic.class
+                        && (!MultipleRecipesLogic.class.isAssignableFrom(type)
+                        || Hk3PowerPlanner.inherits(type, MultipleRecipesLogic.class,
+                        "findAndHandleRecipe", "onRecipeFinish"));
+            } catch (ReflectiveOperationException unsupported) { return false; }
+        }
+    };
 
     private Hk3RecipePower() {}
 
@@ -69,8 +79,11 @@ public final class Hk3RecipePower {
     }
 
     public static List<Long> amounts(GTRecipe recipe) {
-        return recipe.getTickInputContents(EURecipeCapability.CAP).stream()
-                .map(content -> EURecipeCapability.CAP.of(content.content)).toList();
+        var contents = recipe.getTickInputContents(EURecipeCapability.CAP);
+        if (contents.isEmpty()) return List.of();
+        var result = new java.util.ArrayList<Long>(contents.size());
+        for (var content : contents) result.add(EURecipeCapability.CAP.of(content.content));
+        return result;
     }
 
     public static BigInteger cost(GTRecipe recipe) {
@@ -88,15 +101,20 @@ public final class Hk3RecipePower {
                 ? new BigInteger(recipe.data.getString(MINIMUM_COST_KEY)) : Hk3GridEnergyPayment.total(amounts(recipe));
     }
 
+    public static boolean usesPlayerGrid(GTRecipe recipe, RecipeLogic logic) {
+        return logic instanceof Hk3RecipeLogic && logic.getMachine() instanceof Hk3WorkableMultiblockMachine
+                && (hasExactCost(recipe) || !recipe.getTickInputContents(EURecipeCapability.CAP).isEmpty());
+    }
+
     /** 检查只读，不能因显示、模拟或不满足条件而扣款。 */
     public static GTRecipe.ActionResult check(GTRecipe recipe, RecipeLogic logic) {
         boolean fixed = marked(recipe);
         MetaMachine machine = logic.getMachine();
-        boolean wireless = logic instanceof Hk3RecipeLogic && machine instanceof Hk3WorkableMultiblockMachine;
-        if (!fixed && (!wireless || !hasExactCost(recipe))) return GTRecipe.ActionResult.SUCCESS;
+        if (!fixed && !usesPlayerGrid(recipe, logic)) return GTRecipe.ActionResult.SUCCESS;
         try {
             BigInteger cost = cost(recipe);
-            if (recipe.data.getBoolean(INVALID_KEY) || cost.signum() <= 0) return fail("invalid");
+            if (recipe.data.getBoolean(INVALID_KEY) || cost.signum() < 0) return fail("invalid");
+            if (!fixed && cost.signum() == 0) return GTRecipe.ActionResult.SUCCESS;
             if (fixed) {
                 int requiredTier = tier(recipe);
                 if (requiredTier <= GTValues.MAX || requiredTier >= Hk3Values.VA_LONG.length
@@ -106,9 +124,9 @@ public final class Hk3RecipePower {
                     return fail("invalid");
             }
             if (machine.getLevel() == null || machine.getLevel().isClientSide()) return fail("side");
+            cost = Hk3DispatchEfficiency.charge(machine, cost);
             if (logic instanceof Hk3RecipeLogic && machine instanceof Hk3WorkableMultiblockMachine hk) {
-                if (source(machine) == null) return fail("executor");
-                if (hk.getOwnerUUID() == null || WirelessEnergyManager.getUserEU(hk.getOwnerUUID()).compareTo(cost) < 0)
+                if (hk.getPlayerGridEnergy().getEnergyStoredBig().compareTo(cost) < 0)
                     return fail("balance", cost.toString());
             } else {
                 if (!(machine instanceof WorkableElectricMultiblockMachine electric) || !supported(logic)) return fail("executor");
@@ -142,13 +160,7 @@ public final class Hk3RecipePower {
     public static boolean supported(RecipeLogic logic) {
         if (ISOLATED.get() == logic || logic instanceof Hk3PowerWork.Isolated || logic instanceof Hk3PowerWork.Batch) return true;
         if (logic instanceof Hk3PowerWork.Mutable mutable && mutable.hk3gtl$usesFixedMutablePower()) return true;
-        try {
-            return logic instanceof Hk3PowerWork
-                    && logic.getClass().getMethod("handleRecipeWorking").getDeclaringClass() == RecipeLogic.class
-                    && (!(logic instanceof MultipleRecipesLogic)
-                    || Hk3PowerPlanner.inherits(logic.getClass(), MultipleRecipesLogic.class,
-                    "findAndHandleRecipe", "onRecipeFinish"));
-        } catch (ReflectiveOperationException unsupported) { return false; }
+        return SUPPORTED_LOGIC.get(logic.getClass());
     }
 
     /** 标准外部循环使用其现有物理/无线缓冲仓；服务器线程串行付款，失败交给票据逆序退款。 */
@@ -156,7 +168,7 @@ public final class Hk3RecipePower {
         if (!check(recipe, logic).isSuccess() || logic.getMachine().getLevel() == null
                 || !logic.getMachine().getLevel().getServer().isSameThread()) return false;
         BigInteger honkai = Hk3DualEnergyCosts.getMergedCost(recipe);
-        return Hk3PortPayment.pay(Hk3PowerPorts.of(logic), cost(recipe), tick)
+        return Hk3PortPayment.pay(Hk3PowerPorts.of(logic), Hk3DispatchEfficiency.charge(logic.getMachine(), cost(recipe)), tick)
                 && reserveHonkai(logic, honkai, tick);
     }
 
@@ -180,11 +192,18 @@ public final class Hk3RecipePower {
     }
 
     /** HK工作票据已开启后精确付款；其余tick IO使用移除EU的副本，避免真实仓抢先支付或重复扣款。 */
-    public static boolean pay(GTRecipe recipe, Hk3RecipeLogic logic) {
-        if (!marked(recipe) && !hasExactCost(recipe)) return true;
-        if (logic.getEnergyTick() == null || !check(recipe, logic).isSuccess()) return false;
-        Hk3PlayerGridEnergyTrait source = source(logic.getMachine());
-        return source != null && source.consumeEnergy(cost(recipe));
+    public static boolean payPlayerGrid(GTRecipe recipe, Hk3RecipeLogic logic) {
+        if (logic.getEnergyTick() == null) return false;
+        var machine = (Hk3WorkableMultiblockMachine) logic.getMachine();
+        BigInteger charge = Hk3DispatchEfficiency.charge(machine, cost(recipe));
+        return charge.signum() == 0 || machine.getPlayerGridEnergy().consumeEnergy(charge);
+    }
+
+    public static boolean hasNonEuTick(GTRecipe recipe) {
+        if (!recipe.tickOutputs.isEmpty()) return true;
+        int size = recipe.tickInputs.size();
+        if (size == 0) return false;
+        return size > 1 || !recipe.tickInputs.containsKey(EURecipeCapability.CAP);
     }
 
     public static GTRecipe withoutEU(GTRecipe recipe) {
@@ -192,11 +211,6 @@ public final class Hk3RecipePower {
         copy.tickInputs.remove(EURecipeCapability.CAP);
         copy.tickInputChanceLogics.remove(EURecipeCapability.CAP);
         return copy;
-    }
-
-    private static Hk3PlayerGridEnergyTrait source(MetaMachine machine) {
-        return machine.getTraits().stream().filter(Hk3PlayerGridEnergyTrait.class::isInstance)
-                .map(Hk3PlayerGridEnergyTrait.class::cast).findFirst().orElse(null);
     }
 
     /** 倍乘费用保留精确总额，Long内容只保留显示值。 */

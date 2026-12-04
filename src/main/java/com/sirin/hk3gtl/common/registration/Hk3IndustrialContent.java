@@ -94,7 +94,7 @@ public final class Hk3IndustrialContent {
         item("drone_disassembly_scrap", 1); // 无人设备拆解废料 / Drone Disassembly Scrap; I24–I32/I51/I53
         item("empty_bubble_containment_vessel", 1); // 空世界泡收容容器 / Empty Bubble Containment Vessel; I24–I32/I51/I53
         item("located_real_world_bubble", Hk3StackableWorldItem::new);
-        item("sealed_real_world_bubble", 1); // 中文备注：该处说明已按当前代码行为整理。
+        item("sealed_real_world_bubble", Hk3StackableWorldItem::new);
         item("unstable_simulated_world_bubble", 1); // 中文备注：该处说明已按当前代码行为整理。
         item("stable_simulated_world_bubble", 1); // 中文备注：该处说明已按当前代码行为整理。
         item("world_model_carrier", 1); // 中文备注：该处说明已按当前代码行为整理。

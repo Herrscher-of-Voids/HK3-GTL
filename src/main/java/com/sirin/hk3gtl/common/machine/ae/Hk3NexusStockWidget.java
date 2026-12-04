@@ -2,11 +2,10 @@ package com.sirin.hk3gtl.common.machine.ae;
 
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEKey;
-import appeng.api.networking.security.IActionSource;
+import appeng.api.networking.IGrid;
 import com.lowdragmc.lowdraglib.gui.widget.ButtonWidget;
 import com.lowdragmc.lowdraglib.gui.widget.TextFieldWidget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
-import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import com.sirin.hk3gtl.common.integration.ae.nexus.network.Hk3NexusStock;
 import com.sirin.hk3gtl.common.integration.ae.nexus.ui.Hk3NexusTheme;
 import net.minecraft.network.chat.Component;
@@ -24,6 +23,9 @@ final class Hk3NexusStockWidget extends WidgetGroup {
     private Set<AEKey> infinite = Set.of();
     private String search = "";
     private int page;
+    private IGrid lastGrid;
+    private String lastSearch;
+    private long nextRefresh;
 
     Hk3NexusStockWidget(Hk3NexusMachine machine) {
         super(0, 24, 314, 218);
@@ -45,17 +47,21 @@ final class Hk3NexusStockWidget extends WidgetGroup {
     }
 
     @Override public void detectAndSendChanges() {
-        String query = search.strip().toLowerCase(Locale.ROOT);
-        boolean ready = machine.network().getMainNode().isReady();
-        infinite = ready ? Hk3InfiniteSources.collect(machine.network().getGrid().getStorageService().getInventory(),
-                IActionSource.ofMachine(machine.network())) : Set.of();
-        stock = ready
-                ? Hk3NexusStock.snapshot(machine.network().getGrid()).entrySet().stream()
-                .filter(entry -> entry.getKey().getDisplayName().getString().toLowerCase(Locale.ROOT).contains(query)
-                        || entry.getKey().getId().toString().contains(query))
-                .sorted(Comparator.comparing(entry -> entry.getKey().getId().toString()))
-                .toList() : List.of();
-        page = Math.min(page, pages() - 1);
+        var grid = machine.network().getGrid();
+        long tick = machine.getLevel().getGameTime();
+        if (grid != lastGrid || !search.equals(lastSearch) || tick >= nextRefresh) {
+            lastGrid = grid;
+            lastSearch = search;
+            nextRefresh = tick + 10;
+            String query = search.strip().toLowerCase(Locale.ROOT);
+            infinite = grid == null ? Set.of() : machine.network().infiniteSources();
+            stock = grid == null ? List.of() : Hk3NexusStock.snapshot(grid).entrySet().stream()
+                    .filter(entry -> query.isEmpty() || entry.getKey().getId().toString().contains(query)
+                            || entry.getKey().getDisplayName().getString().toLowerCase(Locale.ROOT).contains(query))
+                    .sorted(Comparator.comparing(entry -> entry.getKey().getId().toString()))
+                    .toList();
+            page = Math.min(page, pages() - 1);
+        }
         super.detectAndSendChanges();
     }
 

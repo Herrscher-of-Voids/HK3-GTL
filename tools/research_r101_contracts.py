@@ -87,7 +87,7 @@ IAA|I33|soulium_anchor_component|imaginary_observation
 ESC|I33|soulium_data_substrate|liquid_collection,solid_collection,gas_collection,imaginary_anchor
 HER|I33|soulium_data_substrate|energy_collection
 CED|I32|soulium_data_substrate|hw_injection,hw_load
-WME|I33|soulium_anchor_component|imaginary_anchor,anchor_enhanced,hw_injection,manual_dispatch
+WME|I33|soulium_anchor_component|imaginary_anchor,anchor_enhanced,hw_injection,energy_dispatch
 WMS|I32|world_maintenance_specimen|world_maintenance
 WPF|I32|conducting_composite|composite_production
 CEE|I32|world_maintenance_specimen|prefabrication
@@ -103,7 +103,7 @@ SFF|I43|extreme_casting_material|flame_test,ultra_reactor_load
 GSF|I43|soulium_anchor_component|compression_test,simulation_created,simulation_stabilized
 ECB|I43|imitation_binding_core|binding_test
 CLE|I43|soulium_data_substrate|lab_four_interface,three_domains
-ELC|I32|soulium_data_substrate|manual_dispatch_multiple
+ELC|I32|soulium_data_substrate|energy_dispatch_multiple
 CKV|I43|world_model_carrier|contradiction_retest,three_domains
 DIO|I43|industrial_work_drone|cross_machine_order
 ASR|I43|imitation_corruption_core|bounded_computation

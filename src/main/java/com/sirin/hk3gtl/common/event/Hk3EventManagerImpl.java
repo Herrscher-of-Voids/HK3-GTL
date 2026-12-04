@@ -66,6 +66,8 @@ public class Hk3EventManagerImpl {
      * volatile 保证多线程可见性；首次使用时通过 ChemicalHelper 获取。
      */
     private static volatile ItemStack souliumIngotRef;
+    private static volatile Item[] circuitTiers;
+    private static volatile AEItemKey[] circuitAeKeys;
     private static final String VOLTAGE_TIER_TAG = "hk3gtl_voltage_tier";
     private static final String ANVIL_PENDING_EVENT_TAG = "hk3gtl_pending_anvil_event";
     /** 瓦尔特馈赠：检测背包是否持有 MAX 级 GT 电路（标签 gtceu:circuits/max）。 */
@@ -427,49 +429,67 @@ public class Hk3EventManagerImpl {
     }
 
     private static int detectVoltageCircuits(Inventory inv, KeyCounter ae) {
-        Item[] tiers = {
-                AbyssCircuitItems.CIRCUIT_HBV.get(),
-                AbyssCircuitItems.CIRCUIT_HCV.get(),
-                AbyssCircuitItems.CIRCUIT_HRV.get(),
-                AbyssCircuitItems.CIRCUIT_HDV.get(),
-                ImaginaryCircuitItems.CIRCUIT_QSV.get(),
-                ImaginaryCircuitItems.CIRCUIT_QCV.get(),
-                ImaginaryCircuitItems.CIRCUIT_QEV.get(),
-                ImaginaryCircuitItems.CIRCUIT_QAV.get(),
-                QuantumCircuitItems.CIRCUIT_IMV.get(),
-                QuantumCircuitItems.CIRCUIT_ICV.get(),
-                QuantumCircuitItems.CIRCUIT_IRV.get(),
-                QuantumCircuitItems.CIRCUIT_IWV.get(),
-                FinalityCircuitItems.CIRCUIT_WFV.get(),
-                FinalityCircuitItems.CIRCUIT_WSV.get(),
-                FinalityCircuitItems.CIRCUIT_CIV.get(),
-                FinalityCircuitItems.CIRCUIT_CEV.get()
-        };
+        Item[] tiers = circuitTiers();
         int detected = 0;
-        for (int i = 0; i < tiers.length; i++) {
-            Item circuit = tiers[i];
-            if (inventoryContains(inv, circuit) || ae != null && ae.get(AEItemKey.of(circuit)) > 0) detected |= 1 << i;
+        int size = inv.getContainerSize();
+        for (int s = 0; s < size; s++) {
+            ItemStack stack = inv.getItem(s);
+            if (stack.isEmpty()) continue;
+            Item item = stack.getItem();
+            for (int i = 0; i < tiers.length; i++) {
+                if (item == tiers[i]) {
+                    detected |= 1 << i;
+                    break;
+                }
+            }
+        }
+        if (ae != null && detected != 0xFFFF) {
+            AEItemKey[] keys = circuitAeKeys(tiers);
+            for (int i = 0; i < keys.length; i++) {
+                if ((detected & (1 << i)) == 0 && ae.get(keys[i]) > 0) detected |= 1 << i;
+            }
         }
         return detected;
     }
 
+    private static Item[] circuitTiers() {
+        Item[] tiers = circuitTiers;
+        if (tiers == null) {
+            tiers = new Item[] {
+                    AbyssCircuitItems.CIRCUIT_HBV.get(),
+                    AbyssCircuitItems.CIRCUIT_HCV.get(),
+                    AbyssCircuitItems.CIRCUIT_HRV.get(),
+                    AbyssCircuitItems.CIRCUIT_HDV.get(),
+                    ImaginaryCircuitItems.CIRCUIT_QSV.get(),
+                    ImaginaryCircuitItems.CIRCUIT_QCV.get(),
+                    ImaginaryCircuitItems.CIRCUIT_QEV.get(),
+                    ImaginaryCircuitItems.CIRCUIT_QAV.get(),
+                    QuantumCircuitItems.CIRCUIT_IMV.get(),
+                    QuantumCircuitItems.CIRCUIT_ICV.get(),
+                    QuantumCircuitItems.CIRCUIT_IRV.get(),
+                    QuantumCircuitItems.CIRCUIT_IWV.get(),
+                    FinalityCircuitItems.CIRCUIT_WFV.get(),
+                    FinalityCircuitItems.CIRCUIT_WSV.get(),
+                    FinalityCircuitItems.CIRCUIT_CIV.get(),
+                    FinalityCircuitItems.CIRCUIT_CEV.get()
+            };
+            circuitTiers = tiers;
+        }
+        return tiers;
+    }
+
+    private static AEItemKey[] circuitAeKeys(Item[] tiers) {
+        AEItemKey[] keys = circuitAeKeys;
+        if (keys == null) {
+            keys = new AEItemKey[tiers.length];
+            for (int i = 0; i < tiers.length; i++) keys[i] = AEItemKey.of(tiers[i]);
+            circuitAeKeys = keys;
+        }
+        return keys;
+    }
+
     private static boolean hasAllVoltageCircuits(Inventory inv) {
-        return inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HBV.get())
-                && inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HCV.get())
-                && inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HRV.get())
-                && inventoryContains(inv, AbyssCircuitItems.CIRCUIT_HDV.get())
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QSV.get())
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QCV.get())
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QEV.get())
-                && inventoryContains(inv, ImaginaryCircuitItems.CIRCUIT_QAV.get())
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IMV.get())
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_ICV.get())
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IRV.get())
-                && inventoryContains(inv, QuantumCircuitItems.CIRCUIT_IWV.get())
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_WFV.get())
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_WSV.get())
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CIV.get())
-                && inventoryContains(inv, FinalityCircuitItems.CIRCUIT_CEV.get());
+        return detectVoltageCircuits(inv, null) == 0xFFFF;
     }
 
     private static String mapAnvilNameToEvent(String name) {

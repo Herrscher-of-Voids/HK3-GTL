@@ -23,6 +23,7 @@ public final class Hk3TreeProjectionRenderer {
     private record Batch(boolean points,VertexBuffer buffer){}
     private static final List<Batch> buffers=new ArrayList<>();
     private static final BufferBuilder builder=new BufferBuilder(4096*4*24);
+    private static final com.mojang.blaze3d.shaders.BlendMode DEFAULT_BLEND=new com.mojang.blaze3d.shaders.BlendMode();
     private static ShaderInstance pointShader,lineShader;
     private static VertexBuffer flowBuffer;
     private static CompletableFuture<Hk3TreeProjectionModel> loading;
@@ -74,7 +75,7 @@ public final class Hk3TreeProjectionRenderer {
             lineShader.safeGetUniform("Power").set(power);
             for(var batch:buffers){batch.buffer.bind();batch.buffer.drawWithShader(origin,projection,batch.points?pointShader:lineShader);}
             if(running){RenderSystem.setShaderColor(1,1,1,1);drawFlows(time,origin,projection);}
-        }finally{VertexBuffer.unbind();RenderSystem.setShaderColor(1,1,1,1);RenderSystem.depthMask(true);new com.mojang.blaze3d.shaders.BlendMode().apply();RenderSystem.defaultBlendFunc();RenderSystem.disableBlend();RenderSystem.enableCull();}
+        }finally{VertexBuffer.unbind();RenderSystem.setShaderColor(1,1,1,1);RenderSystem.depthMask(true);DEFAULT_BLEND.apply();RenderSystem.defaultBlendFunc();RenderSystem.disableBlend();RenderSystem.enableCull();}
     }
     private static void upload(){
         boolean points=lineAt>=model.positions().length/3;

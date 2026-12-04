@@ -8,6 +8,7 @@ import com.sirin.hk3gtl.common.constants.Hk3Values;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import com.sirin.hk3gtl.common.machine.research.Hk3ResearchInstituteMachine;
 import com.sirin.hk3gtl.common.machine.wonder.Hk3WonderCatalog;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PowerPorts;
 import com.sirin.hk3gtl.common.review.Hk3ReviewData;
@@ -126,16 +127,20 @@ public final class Hk3W13ResearchService {
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) { RUNTIMES.remove(event.getServer()); }
 
     private static void flush(MinecraftServer server) {
-        var state = runtime(server);
-        state.served.clear();
-        state.sources.values().removeIf(machine -> !live(machine));
-        state.sources.forEach((id, machine) -> {
-            if (!state.refunds.containsKey(id)) {
-                var refund = Hk3RefundJournal.resume(machine);
-                if (refund != null) state.refunds.put(id, refund);
+        var state = RUNTIMES.get(server);
+        if (state == null) return;
+        if (!state.served.isEmpty()) state.served.clear();
+        if (!state.sources.isEmpty()) {
+            state.sources.values().removeIf(machine -> !live(machine));
+            for (var entry : state.sources.entrySet()) {
+                var id = entry.getKey();
+                if (!state.refunds.containsKey(id)) {
+                    var refund = Hk3RefundJournal.resume(entry.getValue());
+                    if (refund != null) state.refunds.put(id, refund);
+                }
             }
-        });
-        state.refunds.entrySet().removeIf(entry -> entry.getValue().finish(false));
+        }
+        if (!state.refunds.isEmpty()) state.refunds.entrySet().removeIf(entry -> entry.getValue().finish(false));
         if (state.requests.isEmpty()) return;
         var requests = new ArrayList<>(state.requests.values());
         state.requests.clear();
@@ -188,7 +193,7 @@ public final class Hk3W13ResearchService {
     private static boolean payAndAdvance(Candidate candidate, Runtime state) {
         var machine = candidate.mother();
         var ports = Hk3PowerPorts.of(machine.getRecipeLogic());
-        BigInteger cost = BigInteger.valueOf(EU_PER_JOB);
+        BigInteger cost = Hk3DispatchEfficiency.charge(machine, BigInteger.valueOf(EU_PER_JOB));
         BigInteger demand = cost.multiply(BigInteger.valueOf(
                 state.served.getOrDefault(candidate.link().mother().id(), 0) + 1L));
         if (Hk3PortPayment.power(ports).compareTo(demand) < 0) return false;

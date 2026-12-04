@@ -60,7 +60,7 @@ public final class ResearchMainlineTest {
         var plans=Hk3ResearchProcessPlans.all();
         var analysis=plans.stream().filter(p->p.id().equals("industrial_ship_blueprint_analysis")).findFirst().orElseThrow();
         var copy=plans.stream().filter(p->p.id().equals("industrial_ship_blueprint_copy")).findFirst().orElseThrow();
-        check(analysis.ticks()==2400&&copy.ticks()==1200&&analysis.energyTier()==19&&copy.energyTier()==19,"approved QSV 120/60 second blueprint costs");
+        check(analysis.ticks()==240&&copy.ticks()==1200&&analysis.energyTier()==19&&copy.energyTier()==19,"approved QSV 12/60 second blueprint costs");
         check(copy.experiment().isEmpty()&&copy.facts().isEmpty(),"copy never grants experimental evidence");
         check(copy.catalysts().size()==1&&copy.catalysts().get(0).id().equals("hk3gtl:imitation_hyperion_blueprint"),"original blueprint remains a non-consumed template");
         check(copy.inputs().stream().noneMatch(i->i.id().equals("hk3gtl:imitation_hyperion_blueprint"))&&copy.outputs().get(0).count()==1,"one paid copy; original not destroyed and recreated");

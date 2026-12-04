@@ -14,6 +14,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.math.BigInteger;
+
 @Pseudo
 @Mixin(targets = "com.gtl.enhancedcore.common.recipe.iv.IvNativeMatchContext", remap = false)
 public abstract class Hk3IvNativeMatchMixin {
@@ -28,7 +30,8 @@ public abstract class Hk3IvNativeMatchMixin {
         if (!Hk3RecipePower.marked(origin)) return original.call(host, origin, modified);
         if (modified == null) return null;
         RecipeLogic logic = machine.getRecipeLogic();
-        long parallel = limit(origin, Hk3IsolatedPower.parallel(logic, origin, capacity));
+        long payable = BigInteger.valueOf(Long.MAX_VALUE).divide(Hk3RecipePower.cost(origin)).longValueExact();
+        long parallel = limit(origin, Hk3IsolatedPower.parallel(logic, origin, Math.min(capacity, payable)));
         if (parallel == 0) return null;
         reserved(parallel);
         return Hk3IsolatedPower.scale(origin, parallel);

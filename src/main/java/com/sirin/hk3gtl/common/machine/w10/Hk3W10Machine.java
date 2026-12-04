@@ -45,11 +45,14 @@ public final class Hk3W10Machine extends Hk3WonderMachine {
         boolean active=commissioning()||getRecipeLogic().isActive(),changed=active!=working;
         if(!visualFormed){visualFormed=true;phase=flow=0;age=0;epoch=now;seed=level.random.nextDouble()*10000;changed=true;}
         phase+=(now-epoch)/20.*(working?1.8:1);flow=phase;age+=now-epoch;epoch=now;working=active;
-        boolean needed=level.players().stream().anyMatch(p->p.distanceToSqr(getPos().getX(),getPos().getY(),getPos().getZ())<2500d*2500);
-        if(needed!=ticket){
-            ticket=needed;
-            if(needed)level.getChunkSource().addRegionTicket(FIELD,new ChunkPos(getPos()),1,getPos().asLong());
-            else level.getChunkSource().removeRegionTicket(FIELD,new ChunkPos(getPos()),1,getPos().asLong());
+        if(changed||now%20==0){
+            boolean needed=false;
+            for(var p:level.players())if(p.distanceToSqr(getPos().getX(),getPos().getY(),getPos().getZ())<2500d*2500){needed=true;break;}
+            if(needed!=ticket){
+                ticket=needed;
+                if(needed)level.getChunkSource().addRegionTicket(FIELD,new ChunkPos(getPos()),1,getPos().asLong());
+                else level.getChunkSource().removeRegionTicket(FIELD,new ChunkPos(getPos()),1,getPos().asLong());
+            }
         }
         if(changed||now%40==0)sync(level);
     }

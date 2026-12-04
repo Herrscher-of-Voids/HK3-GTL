@@ -45,6 +45,7 @@ public final class Hk3NexusRequestWidget extends WidgetGroup {
     private int page;
     private int pages = 1;
     private boolean loaded;
+    private long nextReading;
 
     public Hk3NexusRequestWidget(Hk3NexusManagement management, Player player) {
         super(0, 0, 300, 191);
@@ -93,14 +94,18 @@ public final class Hk3NexusRequestWidget extends WidgetGroup {
 
     @Override public void detectAndSendChanges() {
         if (!loaded) loadPage();
-        var targets = management.stockTargets();
-        pages = (targetSlots.size() + ROWS - 1) / ROWS + 1;
-        page = Math.min(page, pages - 1);
-        var byKey = new HashMap<AEKey, Hk3NexusManagement.StockView>();
-        for (var view : targets) byKey.put(view.target().key(), view);
-        missing.clear();
-        for (var order : management.crafting().orders()) if (!order.missing().isEmpty()) missing.add(order.target());
-        for (var row : rows) row.refresh(byKey.get(row.original));
+        long tick = player.level().getGameTime();
+        if (tick >= nextReading) {
+            nextReading = tick + 10;
+            var targets = management.stockTargets();
+            pages = (targetSlots.size() + ROWS - 1) / ROWS + 1;
+            page = Math.min(page, pages - 1);
+            var byKey = new HashMap<AEKey, Hk3NexusManagement.StockView>();
+            for (var view : targets) byKey.put(view.target().key(), view);
+            missing.clear();
+            for (var order : management.crafting().orders()) if (!order.missing().isEmpty()) missing.add(order.target());
+            for (var row : rows) row.refresh(byKey.get(row.original));
+        }
         super.detectAndSendChanges();
     }
 
@@ -129,6 +134,7 @@ public final class Hk3NexusRequestWidget extends WidgetGroup {
             toggle = new SwitchWidget(4, 1, 16, 16, (click, value) -> {
                 if (click.isRemote) return;
                 enabled = value;
+                nextReading = 0;
                 if (saved != null) management.setTarget(original, saved.amount(), saved.batch(), enabled, saved.owner());
             }).setTexture(Hk3NexusTheme.button("×"), Hk3NexusTheme.button("✓"))
                     .setSupplier(() -> enabled);
@@ -207,6 +213,7 @@ public final class Hk3NexusRequestWidget extends WidgetGroup {
                 while (targetSlots.size() <= targetSlot) targetSlots.add(null);
                 targetSlots.set(targetSlot, key);
                 original = key;
+                nextReading = 0;
             }
         }
 

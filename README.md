@@ -1,8 +1,8 @@
-# HK3GTL 1.3.8
+# HK3GTL 1.3.23
 
-面向 Minecraft 1.20.1、Forge 和 GregTech Leisure 增强版 3.9 的工业与剧情扩展。
+面向 Minecraft 1.20.1、Forge 和 GregTech Leisure 增强版 3.9 系列的工业与剧情扩展。
 
-更新内容见 [CHANGELOG.md](CHANGELOG.md)。安装时使用 GitHub Release 提供的 `HK3GTL-1.3.8.jar`。
+更新内容见 [CHANGELOG.md](CHANGELOG.md)。安装包和已公开版本见 [GitHub Releases](https://github.com/Herrscher-of-Voids/HK3-GTL/releases)。
 
 ## 从源码构建
 

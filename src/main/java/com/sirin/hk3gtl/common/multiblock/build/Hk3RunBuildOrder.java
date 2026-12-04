@@ -84,6 +84,16 @@ final class Hk3RunBuildOrder {
         cached[3]=group;cached[4]=end(low-1);
         return cached[4];
     }
+    int dismantleNextChunkIndex(int cursor) {
+        int sorted=total-1-cursor,run=fragmentAt(sorted),group=(int)keys[run];
+        int low=0,high=run;
+        while(low<high) {
+            int mid=(low+high)>>>1;
+            if((int)keys[mid]==group)high=mid;else low=mid+1;
+        }
+        int start=low==0?0:end(low-1);
+        return total-start;
+    }
     private int fragmentAt(int index) {
         int[] cached=lookup.get();
         if(index>=cached[1]&&index<cached[2])return cached[0];

@@ -1868,6 +1868,14 @@
       "quest": "4B5024CC6F0E23DA",
       "task": "4B537D8AFE1F512E",
       "chapter": "hk3_voltage_16"
+    },
+    {
+      "key": "otto-first-contact-read",
+      "kind": "player_event",
+      "value": "otto_first_contact_read",
+      "quest": "4B579EC2D054E8A1",
+      "task": "4B5A102F6C83D9E2",
+      "chapter": "hk3_voltage_01"
     }
   ],
   "layout": "approved-stargate-and-voltage"

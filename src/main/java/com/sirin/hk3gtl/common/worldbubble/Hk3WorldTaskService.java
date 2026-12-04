@@ -1,11 +1,6 @@
 package com.sirin.hk3gtl.common.worldbubble;
 
-import com.gregtechceu.gtceu.api.capability.recipe.IO;
-import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
-import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
-import com.gregtechceu.gtceu.api.recipe.content.Content;
-import com.gregtechceu.gtceu.api.recipe.ingredient.SizedIngredient;
 import com.sirin.hk3gtl.common.machine.ParallelData;
 import com.sirin.hk3gtl.common.machine.research.Hk3LateIndustrialMachine;
 import com.sirin.hk3gtl.common.research.Hk3ProcessReceipts;
@@ -14,16 +9,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
-import net.minecraftforge.common.crafting.StrictNBTIngredient;
-import org.gtlcore.gtlcore.common.machine.multiblock.part.ae.NotifiableMERecipeHandlerTrait;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +22,7 @@ import java.util.stream.Collectors;
 public final class Hk3WorldTaskService {
     private static final String OPERATION = "hk3gtlWorldOperation";
     public static final String BUBBLE = "located_real_world_bubble";
+    private static final String SEALED_BUBBLE = "sealed_real_world_bubble";
     private static final String BUBBLE_CONSUMED = "BubbleConsumed", BUBBLE_ITEM = "BubbleItem";
     private static final String OPERATIONS = "hk3gtlWorldOperations";
     private static final String BATCHES = "hk3gtlWorldBatches";
@@ -60,34 +50,7 @@ public final class Hk3WorldTaskService {
     }
     public static boolean creates(String role) { return role.equals("I25") || role.equals("I29"); }
 
-    private static String bubbleItem(String role) { return role.equals("I28") ? "sealed_real_world_bubble" : BUBBLE; }
-
-    private static void addBubble(Map<UUID, ItemStack> inputs, Object value, net.minecraft.world.item.Item item) {
-        if (value instanceof ItemStack stack && stack.is(item)
-                && stack.hasTag() && stack.getTag().hasUUID("Source")) inputs.putIfAbsent(stack.getTag().getUUID("Source"), stack);
-    }
-
-    private static Map<UUID, ItemStack> bubbleInputs(Hk3LateIndustrialMachine machine) {
-        var item = Hk3IndustrialContent.items().get(bubbleItem(machine.researchRole())).get();
-        var inputs = new LinkedHashMap<UUID, ItemStack>();
-        for (var io : List.of(IO.IN, IO.BOTH)) {
-            for (var handler : machine.getCapabilitiesProxy().row(io).getOrDefault(ItemRecipeCapability.CAP, List.of())) {
-                for (var stack : handler.getContents()) addBubble(inputs, stack, item);
-            }
-        }
-        for (var part : machine.getParts()) {
-            if (!(part instanceof MetaMachine meta)) continue;
-            for (var trait : meta.getTraits()) {
-                if (!(trait instanceof NotifiableMERecipeHandlerTrait<?, ?> handler)
-                        || handler.getCapability() != ItemRecipeCapability.CAP
-                        || handler.getIo() != IO.IN && handler.getIo() != IO.BOTH) continue;
-                for (int slot : handler.getActiveSlots()) {
-                    for (var stack : handler.getSingleSlotStackMap(slot).keySet()) addBubble(inputs, stack, item);
-                }
-            }
-        }
-        return inputs;
-    }
+    private static String bubbleItem(String role) { return role.equals("I28") ? SEALED_BUBBLE : BUBBLE; }
 
     private static List<UUID> targets(Hk3LateIndustrialMachine machine) {
         var world = data(machine); var ledger = world.ledger(); String role = machine.researchRole();
@@ -105,10 +68,8 @@ public final class Hk3WorldTaskService {
                         && machine.getResearchTeamUUID().equals(tx.receipt().getUUID("Team")))
                 .map(Hk3WorldBubbleLedger.Transaction::target).collect(Collectors.toSet()) : Set.<UUID>of();
         var routes = world.routes(machine.getResearchTeamUUID());
-        var inputs = role.equals("I28") ? bubbleInputs(machine).keySet() : Set.<UUID>of();
         var result = new ArrayList<UUID>();
         for (UUID id : routes) {
-            if (role.equals("I28") && !inputs.contains(id)) continue;
             var snapshot = ledger.real(id);
             boolean eligible = role.equals("I28") ? snapshot.state() == Hk3WorldBubbleLedger.RealState.CAPTURED
                     && captured.contains(id)
@@ -181,25 +142,9 @@ public final class Hk3WorldTaskService {
         long count = recipe == null ? 1 : batches(recipe).stream().mapToLong(raw -> ((CompoundTag) raw).getLong("Count")).sum();
         return count <= maxParallel(machine);
     }
-    private static boolean consumeBubbleInputs(Hk3LateIndustrialMachine machine, GTRecipe recipe,
-            List<UUID> targets, long count, BooleanSupplier consume) {
-        var contents = recipe.getInputContents(ItemRecipeCapability.CAP);
-        var original = List.copyOf(contents);
-        var item = Hk3IndustrialContent.items().get(bubbleItem(machine.researchRole())).get();
-        var stacks = bubbleInputs(machine);
-        contents.removeIf(content -> Arrays.stream(((Ingredient) content.getContent()).getItems()).anyMatch(stack -> stack.is(item)));
-        for (int i = 0; i < count; i++) {
-            var exact = SizedIngredient.create(StrictNBTIngredient.of(stacks.get(targets.get(i))), 1);
-            contents.add(new Content(exact, 10_000, 10_000, 0, null, null));
-        }
-        boolean consumed = consume.getAsBoolean();
-        contents.clear(); contents.addAll(original);
-        return consumed;
-    }
-
-    private static CompoundTag token(String item, UUID target) {
+    private static CompoundTag token(String item) {
         var token = new CompoundTag(); token.putString("id", "hk3gtl:" + item);
-        token.putInt("Count", 1); token.putUUID("Source", target);
+        token.putInt("Count", 1);
         return token;
     }
 
@@ -210,8 +155,7 @@ public final class Hk3WorldTaskService {
         var targets = creates(role) ? List.<UUID>of() : targets(machine);
         var groups = batches(recipe).copy();
         boolean sourced = role.equals("I26") || role.equals("I28");
-        long planned = groups.stream().mapToLong(raw -> ((CompoundTag) raw).getLong("Count")).sum();
-        if (!(role.equals("I28") ? consumeBubbleInputs(machine, recipe, targets, planned, consume) : consume.getAsBoolean())) return false;
+        if (!consume.getAsBoolean()) return false;
         int targetIndex = 0; long count = 0;
         for (var raw : groups) {
             var batch = (CompoundTag) raw; batch.putUUID(OPERATION, UUID.randomUUID());
@@ -253,7 +197,7 @@ public final class Hk3WorldTaskService {
                         var tx = world.ledger().transaction(operation);
                         if (tx.phase() == Hk3WorldBubbleLedger.Phase.SETTLED) continue;
                         var tokens = new ListTag();
-                        if (role.equals("I27")) tokens.add(token("sealed_real_world_bubble", tx.target()));
+                        if (role.equals("I27")) tokens.add(token(SEALED_BUBBLE));
                         if (!tokens.isEmpty()) receipt.getCompound("Outputs").put("Tokens", tokens);
                         world.completeWithResources(server, operation, machine.getOwnerUUID(), scope, receipt, Hk3WorldRuntimeCatalog.get(server), false);
                     }
@@ -274,7 +218,6 @@ public final class Hk3WorldTaskService {
                     ledger.cancel(tx.id(), tx.actor());
                     if (batch.getBoolean(BUBBLE_CONSUMED)) {
                         var stack = new ItemStack(Hk3IndustrialContent.items().get(batch.contains(BUBBLE_ITEM) ? batch.getString(BUBBLE_ITEM) : bubbleItem(machine.researchRole())).get());
-                        if (tx.action() == Hk3WorldBubbleLedger.Action.TERMINATE_REAL) stack.getOrCreateTag().putUUID("Source", tx.target());
                         Block.popResource(machine.getLevel(), machine.getPos(), stack);
                     }
                 }

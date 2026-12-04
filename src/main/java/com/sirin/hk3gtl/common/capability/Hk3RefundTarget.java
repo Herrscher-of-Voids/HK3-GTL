@@ -23,6 +23,17 @@ public record Hk3RefundTarget(MinecraftServer server, CompoundTag address) {
     }
 
     public static Hk3RefundTarget capture(MetaMachine machine) {
+        var id = ensureLoaded(machine);
+        return new Hk3RefundTarget(id.server, identity(id.dimension, id.pos, id.definition, id.instance));
+    }
+
+    record LoadedIdentity(MinecraftServer server, ResourceLocation dimension, long pos,
+                          ResourceLocation definition, java.util.UUID instance) {
+        String key() { return dimension + "/" + pos; }
+        CompoundTag address() { return identity(dimension, pos, definition, instance); }
+    }
+
+    static LoadedIdentity ensureLoaded(MetaMachine machine) {
         if (!(machine.getLevel() instanceof ServerLevel level)
                 || level.getServer() != ServerLifecycleHooks.getCurrentServer() || !level.getServer().isSameThread()
                 || !level.hasChunkAt(machine.getPos()) || MetaMachine.getMachine(level, machine.getPos()) != machine
@@ -34,14 +45,21 @@ public record Hk3RefundTarget(MinecraftServer server, CompoundTag address) {
             block.setChanged();
         }
         if (!persistent.hasUUID(ID)) throw new IllegalStateException("机器退款实例身份损坏");
-        return new Hk3RefundTarget(level.getServer(), identity(machine, persistent.getUUID(ID)));
+        return new LoadedIdentity(level.getServer(), level.dimension().location(),
+                machine.getPos().asLong(), machine.getDefinition().getId(), persistent.getUUID(ID));
     }
 
     private static CompoundTag identity(MetaMachine machine, java.util.UUID instance) {
+        return identity(machine.getLevel().dimension().location(), machine.getPos().asLong(),
+                machine.getDefinition().getId(), instance);
+    }
+
+    private static CompoundTag identity(ResourceLocation dimension, long pos,
+                                        ResourceLocation definition, java.util.UUID instance) {
         var tag = new CompoundTag();
-        tag.putString("Dimension", machine.getLevel().dimension().location().toString());
-        tag.putLong("Position", machine.getPos().asLong());
-        tag.putString("Definition", machine.getDefinition().getId().toString());
+        tag.putString("Dimension", dimension.toString());
+        tag.putLong("Position", pos);
+        tag.putString("Definition", definition.toString());
         tag.putUUID("Instance", instance);
         return tag;
     }

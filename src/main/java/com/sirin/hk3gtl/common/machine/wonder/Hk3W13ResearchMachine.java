@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 import com.sirin.hk3gtl.common.capability.Hk3RefundJournal;
 import com.sirin.hk3gtl.common.gaze.Hk3ResearchSuppression;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PowerPorts;
 import com.sirin.hk3gtl.common.research.*;
@@ -43,14 +44,19 @@ public final class Hk3W13ResearchMachine extends Hk3AnimatedWonderMachine {
 
     public Hk3W13ResearchMachine(IMachineBlockEntity holder) { super(holder, "W13"); }
     @Override public ManagedFieldHolder getFieldHolder() { return FIELDS; }
+    private String facilityKey;
     @Override public void onLoad() {
         super.onLoad();
+        facilityKey = null;
         if (!isRemote()) subscribeServerTick(this::researchTick);
     }
     @Override protected boolean productionReady(GTRecipe recipe) { return !researchMode && super.productionReady(recipe); }
     @Override protected boolean fieldRunning() { return super.fieldRunning() || researchWorking; }
     @Override public boolean researchServiceRunning() { return !researchMode && super.researchServiceRunning(); }
-    private String facility() { return getLevel().dimension().location() + "@" + getPos().asLong(); }
+    private String facility() {
+        if (facilityKey == null) facilityKey = getLevel().dimension().location() + "@" + getPos().asLong();
+        return facilityKey;
+    }
     private double suppression() { return Hk3ResearchSuppression.at((ServerLevel) getLevel(), getPos(), getResearchTeamUUID()); }
     private boolean ready() {
         return !isInValid() && verified() && isFormed() && getRecipeLogic().isWorkingEnabled()
@@ -85,7 +91,7 @@ public final class Hk3W13ResearchMachine extends Hk3AnimatedWonderMachine {
         researchStatus = "等待专属研究工单";
         for (var job : data.activeResearch(team, facility())) {
             if (!Hk3ResearchStartService.dedicatedToW13(job.quote().topic())) continue;
-            var cost = BigInteger.valueOf(job.quote().eut());
+            var cost = Hk3DispatchEfficiency.charge(this, BigInteger.valueOf(job.quote().eut()));
             if (Hk3PortPayment.power(ports).subtract(used).compareTo(cost) < 0) { researchStatus = "研究供能功率不足"; break; }
             var payment = Hk3RefundJournal.open(this);
             boolean[] paid = {false};

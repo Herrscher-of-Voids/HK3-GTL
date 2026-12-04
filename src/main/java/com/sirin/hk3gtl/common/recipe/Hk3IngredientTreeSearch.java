@@ -3,10 +3,9 @@ package com.sirin.hk3gtl.common.recipe;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.lookup.AbstractMapIngredient;
 import com.gregtechceu.gtceu.api.recipe.lookup.Branch;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.gtlcore.gtlcore.api.recipe.IRecipeIterator;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -15,8 +14,7 @@ public final class Hk3IngredientTreeSearch {
     private Hk3IngredientTreeSearch() {}
 
     public static GTRecipe find(List<AbstractMapIngredient> ingredients, Branch root, Predicate<GTRecipe> accept) {
-        return visit(ingredients, root, accept, Collections.newSetFromMap(new IdentityHashMap<>()),
-                Collections.newSetFromMap(new IdentityHashMap<>()));
+        return visit(ingredients, root, accept, new ReferenceOpenHashSet<>(4), new ReferenceOpenHashSet<>(4));
     }
 
     private static GTRecipe visit(List<AbstractMapIngredient> ingredients, Branch branch, Predicate<GTRecipe> accept,

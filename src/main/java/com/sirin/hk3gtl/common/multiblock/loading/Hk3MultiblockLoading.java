@@ -92,23 +92,28 @@ public final class Hk3MultiblockLoading {
     }
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event){
         if(event.phase!=TickEvent.Phase.END)return;
-        long admissionDeadline=System.nanoTime()+500_000L;
-        int snapshotChecks=(int)CHECKS.values().stream().filter(Hk3PatternLoading::keepsSnapshots).count();
-        MultiblockControllerMachine requested;
-        for(int scanned=0;scanned<32 && CHECKS.size()<32 && System.nanoTime()<admissionDeadline
-                && (requested=REQUESTS.poll())!=null;scanned++){
-            if(requested.isInValid()||Hk3UniversalTerminalBuilder.isBuilding(requested)||CHECKS.containsKey(requested)
-                    ||requested.isFormed()&&!requested.getMultiblockState().hasError()){
+        if(REQUESTS.isEmpty()&&CHECKS.isEmpty())return;
+        if(!REQUESTS.isEmpty()){
+            long admissionDeadline=System.nanoTime()+500_000L;
+            int snapshotChecks=0;
+            for(var check:CHECKS.values())if(check.keepsSnapshots())snapshotChecks++;
+            MultiblockControllerMachine requested;
+            for(int scanned=0;scanned<32 && CHECKS.size()<32 && System.nanoTime()<admissionDeadline
+                    && (requested=REQUESTS.poll())!=null;scanned++){
+                if(requested.isInValid()||Hk3UniversalTerminalBuilder.isBuilding(requested)||CHECKS.containsKey(requested)
+                        ||requested.isFormed()&&!requested.getMultiblockState().hasError()){
+                    QUEUED.remove(requested);
+                    continue;
+                }
+                boolean snapshots=Hk3PatternLoading.needsSnapshots(requested);
+                if(snapshots && snapshotChecks>=4){REQUESTS.add(requested);continue;}
                 QUEUED.remove(requested);
-                continue;
+                if(requested.isFormed())requested.onStructureInvalid();
+                CHECKS.put(requested,new Hk3PatternLoading(requested));
+                if(snapshots)snapshotChecks++;
             }
-            boolean snapshots=Hk3PatternLoading.needsSnapshots(requested);
-            if(snapshots && snapshotChecks>=4){REQUESTS.add(requested);continue;}
-            QUEUED.remove(requested);
-            if(requested.isFormed())requested.onStructureInvalid();
-            CHECKS.put(requested,new Hk3PatternLoading(requested));
-            if(snapshots)snapshotChecks++;
         }
+        if(CHECKS.isEmpty())return;
         long deadline=System.nanoTime()+2_000_000L;
         for(int remaining=CHECKS.size();remaining>0&&!CHECKS.isEmpty()&&System.nanoTime()<deadline;remaining--){
             var check=CHECKS.values().iterator().next();

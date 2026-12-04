@@ -18,6 +18,7 @@ import com.sirin.hk3gtl.common.config.Hk3ResearchSettings;
 import com.sirin.hk3gtl.common.gui.Hk3ResearchTerminalWidget;
 import com.sirin.hk3gtl.common.item.Hk3Items;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PowerPorts;
 import com.sirin.hk3gtl.common.research.*;
@@ -40,6 +41,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
     private static final ManagedFieldHolder FIELDS = new ManagedFieldHolder(
             Hk3ResearchInstituteMachine.class, HK3_MANAGED_FIELD_HOLDER);
     private final int lab;
+    private final String labCode;
     @Persisted private final ItemStackTransfer erosionModule;
     @Persisted private boolean erosionEnabled;
     @Persisted private java.util.UUID researchServiceId = java.util.UUID.randomUUID();
@@ -51,6 +53,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
     /** 阶级是注册定义常量，非法值拒绝；不通过NBT或玩家包升级研究所。 / Lab level is fixed by registration, never client/NBT-upgradable. */
     public Hk3ResearchInstituteMachine(IMachineBlockEntity holder, int lab) {
         super(holder); Hk3ResearchMath.slots(lab); this.lab=lab;
+        this.labCode = String.format(java.util.Locale.ROOT, "S%02d", lab);
         erosionModule = new ItemStackTransfer(Hk3ErosionResearch.MAX_MODULES) {
             @Override public int getSlotLimit(int slot) { return 1; }
 
@@ -91,9 +94,13 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
         };
     }
 
-    @Override public void onLoad() { super.onLoad(); if (!isRemote()) subscribeServerTick(this::researchTick); }
+    private String facilityKey;
+    @Override public void onLoad() { super.onLoad(); facilityKey = null; if (!isRemote()) subscribeServerTick(this::researchTick); }
 
-    private String facility() { return getLevel().dimension().location()+"@"+getPos().asLong(); }
+    private String facility() {
+        if (facilityKey == null) facilityKey = getLevel().dimension().location()+"@"+getPos().asLong();
+        return facilityKey;
+    }
 
     public java.util.UUID researchServiceId() { return researchServiceId; }
     public Hk3W13ResearchData.Endpoint researchEndpoint() { return Hk3W13ResearchService.endpoint(this, researchServiceId); }
@@ -109,10 +116,11 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
         }
         var server=getLevel().getServer(); var scope=getResearchTeamUUID();
         var data=Hk3ResearchData.get(server);
-        if(scope==null||!com.sirin.hk3gtl.common.research.Hk3ResearchExecutionContracts
-                .permitsMachine(data,scope,String.format(java.util.Locale.ROOT,"S%02d",lab),false))return;
+        if(scope==null)return;
         var jobs=data.activeResearch(scope,facility());
         if(jobs.isEmpty())return;
+        if(!com.sirin.hk3gtl.common.research.Hk3ResearchExecutionContracts
+                .permitsMachine(data,scope,labCode,false))return;
         for (var job : jobs) if (job.quote().lab() == lab && !Hk3ResearchStartService.dedicatedToW13(job.quote().topic()))
             Hk3W13ResearchService.submit(this, job, (wonder, advanced) -> advanceJob(job, wonder, advanced));
     }
@@ -127,7 +135,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
         double gaze=Hk3ResearchTeams.gaze(server,scope);
         double suppression=suppression();
         boolean researched=data.completed(scope,"RN-ERM");
-        var cost=BigInteger.valueOf(job.quote().eut());
+        var cost=Hk3DispatchEfficiency.charge(this, BigInteger.valueOf(job.quote().eut()));
         var ports=Hk3PowerPorts.of(getRecipeLogic());
         long tick=server.overworld().getGameTime();
         if (researchPowerTick!=tick) {

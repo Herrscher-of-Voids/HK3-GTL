@@ -28,7 +28,7 @@ public final class Hk3NexusMachine extends MultiblockControllerMachine
     private final Hk3NexusCrafting crafting = new Hk3NexusCrafting(
             network::getActionableNode, this::getLevel, this::plannerId, this::markDirty);
     private final Hk3NexusManagement management = new Hk3NexusManagement(
-            network::getGrid, this::getLevel, crafting, this::markDirty);
+            network::getGrid, this::getLevel, crafting, network::infiniteSources, this::markDirty);
     private UUID owner;
     private UUID plannerId;
     private boolean attached;
@@ -40,7 +40,6 @@ public final class Hk3NexusMachine extends MultiblockControllerMachine
         network.getMainNode().addService(ICraftingProvider.class, crafting);
         crafting.setPatterns(management::localPatterns);
         crafting.setInfiniteSource(network::isInfiniteSource);
-        management.setInfiniteSource(network::isInfiniteSource);
     }
 
     public Hk3NexusGrid network() { return network; }
@@ -85,7 +84,11 @@ public final class Hk3NexusMachine extends MultiblockControllerMachine
     }
 
     private void tickNexus() {
-        if (!attached) return;
+        if (!attached) {
+            if (!isFormed() || getMultiblockState().hasError()) return;
+            connect();
+            if (!attached) return;
+        }
         network.tick();
         updateMEStatus();
         crafting.tick();

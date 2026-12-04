@@ -44,15 +44,38 @@ public final class Hk3ResearchTeams {
     }
     public static java.util.List<ServerPlayer> online(MinecraftServer server, UUID scope) {
         refresh(server);
-        var data=Hk3ResearchData.get(server);
-        return server.getPlayerList().getPlayers().stream().filter(p -> data.isMember(p.getUUID(),scope)).toList();
+        var players = server.getPlayerList().getPlayers();
+        if (players.isEmpty()) return java.util.List.of();
+        var data = Hk3ResearchData.get(server);
+        java.util.List<ServerPlayer> result = null;
+        for (var p : players) {
+            if (data.isMember(p.getUUID(), scope)) {
+                if (result == null) result = new java.util.ArrayList<>(players.size());
+                result.add(p);
+            }
+        }
+        return result == null ? java.util.List.of() : result;
     }
     public static double gaze(MinecraftServer server, UUID scope) {
-        return online(server,scope).stream().mapToDouble(com.sirin.hk3gtl.common.gaze.Hk3GazeManager::getEffectiveGaze)
-                .map(v -> Math.max(0,v)).max().orElse(0);
+        refresh(server);
+        var data = Hk3ResearchData.get(server);
+        double max = 0;
+        for (var p : server.getPlayerList().getPlayers()) {
+            if (data.isMember(p.getUUID(), scope)) {
+                double value = com.sirin.hk3gtl.common.gaze.Hk3GazeManager.getEffectiveGaze(p);
+                if (value > max) max = value;
+            }
+        }
+        return max;
     }
     @SubscribeEvent public static void started(ServerStartedEvent event) { dirty=true; refresh(event.getServer()); }
-    @SubscribeEvent public static void stopped(ServerStoppedEvent event) { dirty=true; }
+    @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
+        dirty=true;
+        Hk3ResearchData.clearCache(event.getServer());
+        com.sirin.hk3gtl.common.easter.Hk3EggProductionData.clearCache(event.getServer());
+        com.sirin.hk3gtl.common.easter.Hk3EggInterfaces.clearCache();
+        com.sirin.hk3gtl.common.overview.Hk3MachineOverviewData.clearCache(event.getServer());
+    }
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase==TickEvent.Phase.END && dirty) refresh(event.getServer());
     }

@@ -45,9 +45,10 @@ class _Removed:
         linear = y * self.depth + z
         return (self.bits[x, linear >> 3] >> (linear & 7) & 1).astype(bool)
 
-    def rectangle(self, x, y, z, width, depth):
-        return self.at(np.arange(x, x + width, dtype=np.int64)[:, None], y,
-                       np.arange(z, z + depth, dtype=np.int64)[None, :])
+    def layer(self, y):
+        start = y * self.depth
+        packed = self.bits[:, start // 8:(start + self.depth + 7) // 8]
+        return np.unpackbits(packed, axis=1, bitorder='little')[:, start % 8:start % 8 + self.depth]
 
     def close(self):
         self.bits._mmap.close()
@@ -55,8 +56,9 @@ class _Removed:
 
 def _rectangles(material, x, z, keep):
     result, active = [], {}
-    for row, cells in enumerate(keep):
-        edges = np.flatnonzero(np.diff(np.pad(cells.astype(np.int8), (1, 1))))
+    edges_by_row = np.diff(keep, axis=1, prepend=False, append=False)
+    for row, cells in enumerate(edges_by_row):
+        edges = np.flatnonzero(cells)
         current = {}
         for start, end in zip(edges[::2].tolist(), edges[1::2].tolist()):
             span = (start, end)
@@ -147,24 +149,35 @@ def _layers(scene, removed, replacements):
         for x, y, z in points:
             placements.setdefault((y, source), []).append((x, z, target))
     for layer in scene['layers']:
+        original = layer['rectangles']
+        if not original:
+            continue
+        mask = removed.layer(layer['y'] + oy)
+        # 每层一次前缀和，批量得到原矩形内的移除方块数。
+        sums = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int64)
+        np.cumsum(mask, axis=1, out=sums[1:, 1:])
+        np.cumsum(sums[1:, 1:], axis=0, out=sums[1:, 1:])
+        _, x0, z0, widths, depths = np.asarray(original, dtype=np.intp).T
+        x0, z0 = x0 + ox, z0 + oz
+        x1, z1 = x0 + widths, z0 + depths
+        removed_counts = sums[x1, z1] - sums[x0, z1] - sums[x1, z0] + sums[x0, z0]
         rectangles = []
-        y = layer['y'] + oy
-        for rectangle in layer['rectangles']:
+        for rectangle, count in zip(original, removed_counts.tolist()):
             material, x, z, width, depth = rectangle
-            mask = removed.rectangle(x + ox, y, z + oz, width, depth)
-            count = int(np.count_nonzero(mask))
             discarded[material] += count
-            for sx, sz, target in placements.get((layer['y'], material), ()):
-                if x <= sx < x + width and z <= sz < z + depth:
-                    mask[sx - x, sz - z] = True
+            replacements_in_rect = [(sx, sz, target) for sx, sz, target in placements.get((layer['y'], material), ())
+                                    if x <= sx < x + width and z <= sz < z + depth]
+            if not count and not replacements_in_rect:
+                rectangles.append(rectangle)
+            elif count + len(replacements_in_rect) < width * depth or replacements_in_rect:
+                keep = mask[x + ox:x + ox + width, z + oz:z + oz + depth] == 0
+                for sx, sz, target in replacements_in_rect:
+                    keep[sx - x, sz - z] = False
                     rectangles.append([target, sx, sz, 1, 1])
                     adjusted[material] -= 1
                     adjusted[target] += 1
-                    count += 1
-            if not count:
-                rectangles.append(rectangle)
-            elif count < width * depth:
-                rectangles.extend(_rectangles(material, x, z, ~mask))
+                if count + len(replacements_in_rect) < width * depth:
+                    rectangles.extend(_rectangles(material, x, z, keep))
         layer['rectangles'] = rectangles
     data['material_counts'] = [count - removed_count + change
                                for count, removed_count, change in zip(counts, discarded, adjusted)]

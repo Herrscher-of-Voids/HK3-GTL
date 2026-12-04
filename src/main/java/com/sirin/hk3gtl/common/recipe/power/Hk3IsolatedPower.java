@@ -5,6 +5,8 @@ import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
 import com.sirin.hk3gtl.common.capability.Hk3RefundJournal;
 import com.sirin.hk3gtl.common.capability.HonkaiWirelessNetwork;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
+import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import org.gtlcore.gtlcore.api.recipe.IAdvancedContentModifier;
 import org.gtlcore.gtlcore.api.recipe.RecipeExtensionCopier;
 import org.gtlcore.gtlcore.api.recipe.IGTRecipe;
@@ -16,12 +18,21 @@ public final class Hk3IsolatedPower {
     private Hk3IsolatedPower() {}
 
     public static long parallel(RecipeLogic logic, GTRecipe recipe, long limit) {
-        BigInteger capacity = Hk3PortPayment.availablePower(Hk3PowerPorts.of(logic)).min(BigInteger.valueOf(Long.MAX_VALUE));
+        var machine = logic.getMachine();
+        BigInteger batches = BigInteger.valueOf(limit);
+        BigInteger eu = Hk3RecipePower.cost(recipe);
+        if (eu.signum() > 0) {
+            BigInteger capacity = machine instanceof Hk3WorkableMultiblockMachine hk
+                    ? hk.getPlayerGridEnergy().getEnergyStoredBig()
+                    : Hk3PortPayment.availablePower(Hk3PowerPorts.of(logic));
+            batches = batches.min(Hk3DispatchEfficiency.nominalBudget(machine, capacity).divide(eu));
+        }
         BigInteger hw = Hk3DualEnergyCosts.getMergedCost(recipe);
-        BigInteger batches = capacity.divide(Hk3RecipePower.cost(recipe));
+        if (hw == null && machine instanceof Hk3WorkableMultiblockMachine)
+            hw = BigInteger.valueOf(Hk3DualEnergyCosts.resolve(recipe.id, machine.getDefinition().getId().getPath()));
         if (hw != null && hw.signum() > 0)
-            batches = batches.min(HonkaiWirelessNetwork.getStoredAmount(Hk3RecipePower.externalPayer(logic.getMachine())).divide(hw));
-        return batches.min(BigInteger.valueOf(limit)).longValueExact();
+            batches = batches.min(HonkaiWirelessNetwork.getStoredAmount(Hk3RecipePower.externalPayer(machine)).divide(hw));
+        return batches.longValueExact();
     }
 
     public static GTRecipe scale(GTRecipe recipe, long parallel) {

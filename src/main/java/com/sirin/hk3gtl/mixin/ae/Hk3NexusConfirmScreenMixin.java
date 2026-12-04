@@ -32,7 +32,14 @@ public abstract class Hk3NexusConfirmScreenMixin extends AEBaseScreen<CraftConfi
 
     @Inject(method = "updateBeforeRender", at = @At("TAIL"))
     private void hk3gtl$showExactPlan(CallbackInfo ci) {
-        String odds = ((Hk3NexusNativeMenus.Confirm) getMenu()).hk3gtl$probabilityHint();
+        var confirm = (Hk3NexusNativeMenus.Confirm) getMenu();
+        String failure = confirm.hk3gtl$planningFailure();
+        if (!failure.isEmpty()) {
+            setTextContent("dialog_title", Component.literal("合成规划未完成"));
+            setTextContent("cpu_status", Component.literal(failure));
+            return;
+        }
+        String odds = confirm.hk3gtl$probabilityHint();
         if (!odds.isEmpty()) {
             if (hk3gtl$attempts == null) {
                 var label = Component.literal("总尝试上限");

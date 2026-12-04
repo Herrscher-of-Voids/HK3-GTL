@@ -16,6 +16,7 @@ import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.sirin.hk3gtl.common.research.Hk3DispatchResearch;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
@@ -51,6 +52,7 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
     private boolean commitFailed;
     private CandidateScan candidateScan;
     private Set<GTRecipe> readyCandidates = Set.of();
+    private boolean lastScanHadCandidates;
     private static final int CANDIDATES_PER_PASS = 128;
     private static final long LOOKUP_BUDGET_NANOS = 500_000L;
     private static final java.util.concurrent.atomic.AtomicLong LOOKUP_REVISION = new java.util.concurrent.atomic.AtomicLong();
@@ -61,13 +63,14 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
         final long revision = LOOKUP_REVISION.get();
         long tick = Long.MIN_VALUE;
         int typeIndex;
+        int rawFound;
         Iterator<GTRecipe> iterator = Collections.emptyIterator();
 
         CandidateScan(List<GTRecipeType> types) { this.types = types; }
     }
 
     public static void invalidateLookups() { LOOKUP_REVISION.incrementAndGet(); }
-    protected final boolean pendingLookup() { return candidateScan != null; }
+    @Override protected final boolean pendingLookup() { return candidateScan != null; }
 
     @Override public void resetRecipeLogic() {
         candidateScan = null;
@@ -135,12 +138,13 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
                         merged.id, commitFailed, getMachine().getDefinition().getId(), getMachine().getPos());
             }
         } else {
-            if (diagTickCounter % 200 == 0) {
-                LOGGER.warn("[HK3GTL-diag] findAndHandleRecipe 返回 null，回退原版单配方匹配: status={} machine={} pos={}",
-                        getStatus(), getMachine().getDefinition().getId(), getMachine().getPos());
+            if (lastScanHadCandidates) {
+                if (diagTickCounter % 200 == 0) {
+                    LOGGER.warn("[HK3GTL-diag] findAndHandleRecipe 返回 null，回退原版单配方匹配: status={} machine={} pos={}",
+                            getStatus(), getMachine().getDefinition().getId(), getMachine().getPos());
+                }
+                fallbackToStandardMatch(searchRecipe());
             }
-            // 回退到原版 RecipeLogic 的配方匹配流程，确保 status/WAITING/error 提示正常
-            fallbackToStandardMatch(searchRecipe());
         }
         diagTickCounter++;
         recipeDirty = false;
@@ -157,11 +161,6 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
             GTRecipe match = matches.next();
             if (match == null) continue;
             if (checkMatchedRecipeAvailable(match)) return;
-            // 缓存失败配方，供 serverTick 后续重试（与原版 handleSearchingRecipes 一致）
-            if (lastFailedMatches == null) {
-                lastFailedMatches = new ArrayList<>();
-            }
-            lastFailedMatches.add(match);
         }
     }
 
@@ -181,6 +180,7 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
             if (!matched) return false;
             boolean committed = Hk3RecipeCalculationHelper.commitInputs(machine, recipe);
             commitFailed = !committed;
+            if (committed) Hk3DispatchResearch.started((Hk3WorkableMultiblockMachine) getMachine(), recipe);
             return committed;
         }
         return super.handleRecipeIO(recipe, io);
@@ -206,6 +206,7 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
                 LOGGER.warn("[HK3GTL-diag] checkBeforeWorking() 返回 false，status={}", getStatus());
             }
             candidateScan = null;
+            lastScanHadCandidates = false;
             return null;
         }
 
@@ -255,8 +256,25 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
         var extended = holder instanceof IMultiTypeRecipeMachine multi ? multi.getExtendRecipeTypes() : List.<GTRecipeType>of();
         List<GTRecipeType> types = extended != null && !extended.isEmpty() ? extended
                 : machine.getRecipeType() == null ? List.of() : List.of(machine.getRecipeType());
+        if (candidateScan == null && types.isEmpty()) {
+            lastScanHadCandidates = machine.getRecipeType() != null;
+            readyCandidates = Set.of();
+            return true;
+        }
+        if (candidateScan == null && types.size() == 1) {
+            var only = types.get(0);
+            var it = only == null ? null : only.getLookup().getRecipeIterator(machine, recipe -> true);
+            if (it == null || !it.hasNext()) {
+                lastScanHadCandidates = only != machine.getRecipeType();
+                readyCandidates = Set.of();
+                return true;
+            }
+            candidateScan = new CandidateScan(types);
+            candidateScan.typeIndex = 1;
+            candidateScan.iterator = it;
+        }
         if (candidateScan == null || candidateScan.revision != LOOKUP_REVISION.get() || !candidateScan.types.equals(types))
-            candidateScan = new CandidateScan(new ArrayList<>(types));
+            candidateScan = new CandidateScan(types);
         var scan = candidateScan;
         long tick = holder.getLevel().getGameTime();
         if (scan.tick == tick) return false;
@@ -276,9 +294,13 @@ public class Hk3MultiRecipeLogic extends Hk3RecipeLogic {
                 continue;
             }
             var recipe = scan.iterator.next();
-            if (recipe != null && !isResearchBlocked(recipe)) scan.recipes.add(recipe);
+            if (recipe != null) {
+                scan.rawFound++;
+                if (!isResearchBlocked(recipe)) scan.recipes.add(recipe);
+            }
             visited++;
         }
+        lastScanHadCandidates = scan.rawFound > 0 || !scan.types.contains(machine.getRecipeType());
         candidateScan = null;
         readyCandidates = scan.recipes;
         return true;

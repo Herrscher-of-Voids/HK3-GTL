@@ -9,12 +9,20 @@ import net.minecraftforge.fml.common.Mod;
 import java.util.*;
 @Mod.EventBusSubscriber(modid="hk3gtl")
 public final class Hk3EggFishing {
-    private static final ThreadLocal<Map<FishingHook,ItemFishedEvent>> ACTIVE=ThreadLocal.withInitial(HashMap::new);
+    private static final ThreadLocal<Map<FishingHook,ItemFishedEvent>> ACTIVE=new ThreadLocal<>();
+    private static volatile int ACTIVE_DEPTH;
     private Hk3EggFishing(){}
-    public static void begin(FishingHook hook){ACTIVE.get().put(hook,null);}
-    @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)public static void caught(ItemFishedEvent e){if(ACTIVE.get().containsKey(e.getHookEntity()))ACTIVE.get().put(e.getHookEntity(),e);}
+    public static void begin(FishingHook hook){
+        var map=ACTIVE.get();if(map==null){map=new HashMap<>(2);ACTIVE.set(map);}
+        map.put(hook,null);ACTIVE_DEPTH++;
+    }
+    @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)public static void caught(ItemFishedEvent e){
+        if(ACTIVE_DEPTH==0)return;
+        var map=ACTIVE.get();if(map!=null&&map.containsKey(e.getHookEntity()))map.put(e.getHookEntity(),e);
+    }
     public static void end(FishingHook hook){
-        var map=ACTIVE.get();var event=map.remove(hook);if(map.isEmpty())ACTIVE.remove();
+        var map=ACTIVE.get();if(map==null)return;
+        var event=map.remove(hook);ACTIVE_DEPTH--;if(map.isEmpty())ACTIVE.remove();
         if(event==null||event.isCanceled()||event.getDrops().stream().allMatch(s->s.isEmpty())||!(hook.getPlayerOwner() instanceof ServerPlayer p))return;
         if(Hk3EggVanilla.increment(p,"fishingSuccesses",13)>=13)Hk3EggVanilla.caseEvent(p,293);
         Hk3EggRuntime.state(p).putBoolean("fishedAndReeled",true);

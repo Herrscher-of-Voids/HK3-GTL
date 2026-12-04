@@ -58,6 +58,7 @@ public final class Hk3FarViewRenderer {
     private static boolean frameReady;
     private static final float[] NATIVE_SECTIONS=new float[65];
     private static final LongSet NATIVE_VISIBLE=new LongOpenHashSet();
+    private static final Matrix4f PROJECTION=new Matrix4f();
     private static NativeVisibility nativeVisibility;
     private static ClientLevel level;
     private static ShaderInstance shader;
@@ -308,7 +309,7 @@ public final class Hk3FarViewRenderer {
         if(priority!=lastPriority)resort=true;
         if(resort){sorted=REGIONS.entrySet().stream().sorted(Comparator.comparingDouble(e->distance(e.getKey(),camera.x,camera.y,camera.z))).toList();resort=false;}
         // 投影直接复用原版；Mixin统一延长远裁面，不能给同一深度缓冲另造投影。
-        Matrix4f projection=new Matrix4f(event.getProjectionMatrix());
+        Matrix4f projection=PROJECTION.set(event.getProjectionMatrix());
         var frustum=new Frustum(event.getPoseStack().last().pose(),projection);frustum.prepare(camera.x,camera.y,camera.z);
         visible.clear();double range=(double)(distance+64)*(distance+64);
         for(var entry:sorted)if(distance(entry.getKey(),camera.x,camera.y,camera.z)<range&&frustum.isVisible(entry.getValue().bounds))visible.add(entry);

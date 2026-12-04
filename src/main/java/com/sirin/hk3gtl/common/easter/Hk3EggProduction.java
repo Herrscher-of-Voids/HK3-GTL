@@ -1,20 +1,49 @@
 package com.sirin.hk3gtl.common.easter;
+import com.gregtechceu.gtceu.api.GTValues;
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
+import com.sirin.hk3gtl.common.constants.Hk3Tiers;
 import com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import java.util.*;
+import java.util.stream.IntStream;
 public final class Hk3EggProduction {
     public static final String OWNER="hk3gtl_egg_machine_owner";
     public static final String REACTOR_FUEL_SETTLED="hk3gtlEggReactorFuelSettled";
-    private static final Set<String> WATCHED=java.util.stream.Stream.concat(
-            Hk3EggRules.forEvent("produced").stream().flatMap(r->r.checks().stream()).filter(c->c.field().equals("item")&&c.op()==Hk3EggRules.Operation.EQ).map(Hk3EggRules.Check::value),
-            java.util.stream.Stream.of("receipt:12","receipt:167","receipt:168")).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    private static final Set<String> WATCHED=watchedItems();
+    private static final List<TagKey<Item>> HIGHER_CIRCUITS=IntStream.rangeClosed(2,Hk3Tiers.CEV)
+            .mapToObj(tier->tier<Hk3Tiers.HBV?GTValues.VN[tier].toLowerCase(Locale.ROOT):Hk3Tiers.voltageKey(tier))
+            .map(key->ItemTags.create(new ResourceLocation("forge","circuits/"+key))).toList();
+    private static final Map<String,Integer> MACHINE_RECEIPTS=Map.of(
+            "gtlsupb:primitive_stone_furnace",265,"gtlsupb:quantum_weaver",266,"gtlsupb:electric_assembly_line",267);
+    private static Set<String> watchedItems(){
+        var items=new HashSet<>(List.of(
+                "receipt:12","receipt:167","receipt:168","context:world_mining_deliveries","context:manual_voltage_ready","receipt:14",
+                "receipt:15","receipt:17","receipt:18","receipt:39","receipt:48","receipt:49",
+                "receipt:269","receipt:277","receipt:166","receipt:483","receipt:245","receipt:270",
+                "receipt:235","receipt:279","receipt:278","receipt:249","gtceu:advanced_smd_transistor","context:generated_eu",
+                "receipt:34","receipt:68","receipt:204","receipt:205","receipt:206","receipt:207",
+                "receipt:248","receipt:182","receipt:209","receipt:210","receipt:335","receipt:84",
+                "receipt:276","receipt:271","receipt:272","receipt:273","receipt:274","receipt:7",
+                "receipt:38","receipt:195","receipt:47","context:higher_circuit","receipt:233","context:240",
+                "receipt:240","gtceu:advanced_smd_capacitor","receipt:163","receipt:165","receipt:187","receipt:188",
+                "receipt:189","receipt:190","receipt:216","receipt:220","receipt:250","receipt:258",
+                "receipt:265","receipt:266","receipt:267","receipt:268","gtceu:smd_resistor","gtlcore:max_electric_motor",
+                "gtladditions:harmonizing_core"));
+        for(var rule:Hk3EggRules.forEvent("produced"))for(var check:rule.checks())
+            if(check.field().equals("item")&&check.op()==Hk3EggRules.Operation.EQ)items.add(check.value());
+        for(int circuit=0;circuit<=32;circuit++)items.add("context:circuit_"+circuit);
+        return Set.copyOf(items);
+    }
     private Hk3EggProduction(){}
     private static String itemId(ItemStack stack){
         var soulium=com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper.get(com.gregtechceu.gtceu.api.data.tag.TagPrefix.ingot,com.sirin.hk3gtl.common.material.SouliumMaterial.SOULIUM);
@@ -22,19 +51,21 @@ public final class Hk3EggProduction {
         if(!frame.isEmpty()&&stack.is(frame.getItem()))return "material:soulium_frame";
         return !soulium.isEmpty()&&stack.is(soulium.getItem())?"material:soulium_ingot":BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
-    public static boolean watches(String item){return item.startsWith(Hk3EggVoltageProgress.PREFIX)||item.startsWith(Hk3EggEngineering.PREFIX)||item.startsWith("context:hw_node:")||item.startsWith("context:interface:")||item.equals("context:world_mining_deliveries")||item.startsWith("context:voltage_changed:")||item.equals("context:manual_voltage_ready")||item.matches("context:circuit_(?:[0-9]|[12][0-9]|3[0-2])")||WATCHED.contains(item)||Set.of("receipt:14","receipt:15","receipt:17","receipt:18","receipt:39","receipt:48","receipt:49","receipt:269","receipt:277","receipt:166","receipt:483","receipt:245","receipt:270","receipt:235","receipt:279","receipt:278","receipt:249","gtceu:advanced_smd_transistor","context:generated_eu","receipt:34","receipt:68","receipt:204","receipt:205","receipt:206","receipt:207","receipt:248","receipt:182","receipt:209","receipt:210","receipt:335","receipt:84","receipt:276","receipt:271","receipt:272","receipt:273","receipt:274","receipt:7","receipt:38","receipt:195","receipt:47","context:higher_circuit","receipt:233","context:240","receipt:240","gtceu:advanced_smd_capacitor","receipt:163","receipt:165","receipt:187","receipt:188","receipt:189","receipt:190","receipt:216","receipt:220","receipt:250","receipt:258","receipt:265","receipt:266","receipt:267","receipt:268","gtceu:smd_resistor","gtlcore:max_electric_motor","gtladditions:harmonizing_core").contains(item);}
-    public static void handmade(ServerPlayer p,ItemStack stack){
-        if(!stack.isEmpty()&&!itemId(stack).startsWith("material:")&&!itemId(stack).equals("hk3gtl:honkai_energy_crystal")){
-            var data=Hk3EggProductionData.get(p.server);circuitHistory(data,p.getUUID(),stack,data.counts(p.getUUID()).getOrDefault("context:higher_circuit",0L)>0);data.produced(p.getUUID(),itemId(stack),stack.getCount());
-        }
+    public static boolean watches(String item){
+        return WATCHED.contains(item)||item.startsWith(Hk3EggVoltageProgress.PREFIX)||item.startsWith(Hk3EggEngineering.PREFIX)
+                ||item.startsWith("context:hw_node:")||item.startsWith("context:interface:")||item.startsWith("context:voltage_changed:");
     }
-    private static void circuitHistory(Hk3EggProductionData data,UUID owner,ItemStack stack,boolean higherBefore){
+    public static void handmade(ServerPlayer p,ItemStack stack){
         if(stack.isEmpty())return;
-        if(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals("gtceu:basic_electronic_circuit")&&higherBefore)data.produced(owner,"receipt:233",1);
-        for(int tier=2;tier<=30;tier++){
-            String key=tier<15?com.gregtechceu.gtceu.api.GTValues.VN[tier].toLowerCase(java.util.Locale.ROOT):com.sirin.hk3gtl.common.constants.Hk3Tiers.voltageKey(tier);
-            if(stack.is(net.minecraft.tags.ItemTags.create(new net.minecraft.resources.ResourceLocation("forge","circuits/"+key)))){data.produced(owner,"context:higher_circuit",1);break;}
-        }
+        String id=itemId(stack);
+        if(id.startsWith("material:")||id.equals("hk3gtl:honkai_energy_crystal"))return;
+        var data=Hk3EggProductionData.get(p.server);
+        circuitHistory(data,p.getUUID(),stack,id,data.count(p.getUUID(),"context:higher_circuit")>0);
+        data.produced(p.getUUID(),id,stack.getCount());
+    }
+    private static void circuitHistory(Hk3EggProductionData data,UUID owner,ItemStack stack,String id,boolean higherBefore){
+        if(higherBefore&&id.equals("gtceu:basic_electronic_circuit"))data.produced(owner,"receipt:233",1);
+        for(var tag:HIGHER_CIRCUITS)if(stack.is(tag)){data.produced(owner,"context:higher_circuit",1);break;}
     }
     public static void receipt(MetaMachine machine,int id){
         if(!(machine.getLevel() instanceof net.minecraft.server.level.ServerLevel level)||!(machine.getHolder() instanceof BlockEntity be)||!level.getServer().isSameThread())return;
@@ -54,35 +85,45 @@ public final class Hk3EggProduction {
         if(owner==null)return;
         var data=Hk3EggProductionData.get(level.getServer());
         reactorFuel(machine,recipe,data,owner);
-        var before=data.counts(owner);
+        // 只认本批产出写入前的生产历史。
+        boolean higherBefore=data.count(owner,"context:higher_circuit")>0;
+        boolean resistorBefore=data.count(owner,"gtceu:smd_resistor")>0;
+        boolean boardBefore=data.count(owner,"context:240")>0;
+        boolean motorBefore=data.count(owner,"gtlcore:max_electric_motor")>0;
+        boolean coreBefore=data.count(owner,"gtladditions:harmonizing_core")>0;
         for(var content:recipe.getInputContents(ItemRecipeCapability.CAP)){
             var ingredient=ItemRecipeCapability.CAP.of(content.content);
             for(int depth=0;depth<16&&ingredient instanceof com.gregtechceu.gtceu.api.recipe.ingredient.SizedIngredient sized;depth++)ingredient=sized.getInner();
-            if(ingredient instanceof com.gregtechceu.gtceu.api.recipe.ingredient.IntCircuitIngredient){var stacks=ingredient.getItems();if(stacks.length==1){int cfg=com.gregtechceu.gtceu.common.item.IntCircuitBehaviour.getCircuitConfiguration(stacks[0]);if(before.getOrDefault("context:circuit_"+cfg,0L)>0)data.produced(owner,"receipt:235",1);}}
+            if(ingredient instanceof com.gregtechceu.gtceu.api.recipe.ingredient.IntCircuitIngredient){var stacks=ingredient.getItems();if(stacks.length==1){int cfg=com.gregtechceu.gtceu.common.item.IntCircuitBehaviour.getCircuitConfiguration(stacks[0]);if(data.count(owner,"context:circuit_"+cfg)>0)data.produced(owner,"receipt:235",1);}}
         }
+        var machineId=machine.getDefinition().getId().toString();
+        var branch=be.getPersistentData();
         for(var content:recipe.getOutputContents(ItemRecipeCapability.CAP)){
             if(content.maxChance<=0||content.chance<content.maxChance)continue;
             var ingredient=ItemRecipeCapability.CAP.of(content.content);
             if(!fixedOutput(ingredient))continue;
             var choices=ingredient.getItems();if(choices.length!=1||choices[0].isEmpty())continue;
-            be.getPersistentData().putBoolean("hk3EggActualProduction",true);be.setChanged();
-            var branch=be.getPersistentData();if(branch.hasUUID("hk3EggBranchBy")&&branch.getUUID("hk3EggBranchBy").equals(owner)&&!branch.getString("hk3EggBranchItem").isEmpty()&&consumes(recipe,branch.getString("hk3EggBranchItem"))){
+            if(!branch.getBoolean("hk3EggActualProduction")){branch.putBoolean("hk3EggActualProduction",true);be.setChanged();}
+            if(branch.hasUUID("hk3EggBranchBy")&&branch.getUUID("hk3EggBranchBy").equals(owner)&&!branch.getString("hk3EggBranchItem").isEmpty()&&consumes(recipe,branch.getString("hk3EggBranchItem"))){
                 var player=level.getServer().getPlayerList().getPlayer(owner);var at=net.minecraft.core.BlockPos.of(branch.getLong("hk3EggBranchPipe"));if(player!=null&&player.level()==level&&Hk3EggBuildMemory.get(player.serverLevel()).owns(player,at)){data.produced(owner,"receipt:483",1);branch.remove("hk3EggBranchBy");branch.remove("hk3EggBranchItem");be.setChanged();}
             }
-            var stack=choices[0];Hk3EggVoltageProgress.produced(level.getServer(),owner,recipe,stack);if(machine.getDefinition().getId().toString().equals("gtlsupb:fragment_world_collector"))data.produced(owner,"receipt:270",1);String id=itemId(stack);circuitHistory(data,owner,stack,before.getOrDefault("context:higher_circuit",0L)>0);data.produced(owner,id,stack.getCount());
-            if(id.equals("gtceu:advanced_smd_resistor")&&before.getOrDefault("gtceu:smd_resistor",0L)>0)data.produced(owner,"receipt:216",1);
+            var stack=choices[0];Hk3EggVoltageProgress.produced(level.getServer(),owner,recipe,stack);
+            if(machineId.equals("gtlsupb:fragment_world_collector"))data.produced(owner,"receipt:270",1);
+            String id=itemId(stack);circuitHistory(data,owner,stack,id,higherBefore);data.produced(owner,id,stack.getCount());
+            if(id.equals("gtceu:advanced_smd_resistor")&&resistorBefore)data.produced(owner,"receipt:216",1);
             if(id.equals("gtceu:resin_printed_circuit_board")&&consumes(recipe,"gtceu:resin_circuit_board"))data.produced(owner,"receipt:220",1);
         }
-        if(before.getOrDefault("context:240",0L)>0&&consumes(recipe,"gtceu:resin_printed_circuit_board"))data.produced(owner,"receipt:240",1);
-        if(before.getOrDefault("gtlcore:max_electric_motor",0L)>0&&consumes(recipe,"gtlcore:max_electric_motor"))data.produced(owner,"receipt:250",1);
-        if(before.getOrDefault("gtladditions:harmonizing_core",0L)>0&&consumes(recipe,"gtladditions:harmonizing_core"))data.produced(owner,"receipt:258",1);
-        String machineId=machine.getDefinition().getId().toString();
-        Integer caseId=Map.of("gtlsupb:primitive_stone_furnace",265,"gtlsupb:quantum_weaver",266,"gtlsupb:electric_assembly_line",267).get(machineId);
+        if(boardBefore&&consumes(recipe,"gtceu:resin_printed_circuit_board"))data.produced(owner,"receipt:240",1);
+        if(motorBefore&&consumes(recipe,"gtlcore:max_electric_motor"))data.produced(owner,"receipt:250",1);
+        if(coreBefore&&consumes(recipe,"gtladditions:harmonizing_core"))data.produced(owner,"receipt:258",1);
+        Integer caseId=MACHINE_RECEIPTS.get(machineId);
         if(caseId!=null)data.produced(owner,"receipt:"+caseId,1);
         if(machineId.equals("gtlsupb:universal_factory")){
-            String last=be.getPersistentData().getString("hk3gtl_egg_last_recipe");
-            if(!last.isEmpty()&&!last.equals(recipe.id.toString()))data.produced(owner,"receipt:268",1);
-            be.getPersistentData().putString("hk3gtl_egg_last_recipe",recipe.id.toString());be.setChanged();
+            String last=branch.getString("hk3gtl_egg_last_recipe"),current=recipe.id.toString();
+            if(!current.equals(last)){
+                if(!last.isEmpty())data.produced(owner,"receipt:268",1);
+                branch.putString("hk3gtl_egg_last_recipe",current);be.setChanged();
+            }
         }
     }
     private static void reactorFuel(MetaMachine machine,GTRecipe recipe,Hk3EggProductionData data,UUID owner){

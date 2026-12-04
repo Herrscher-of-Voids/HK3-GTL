@@ -22,6 +22,8 @@ import java.util.UUID;
 public final class Hk3ExactOrderData extends SavedData {
     private static final String NAME = "hk3gtl_ae_exact_orders_v1";
     static final int MAX_ORDERS = 256;
+    private static volatile MinecraftServer cachedServer;
+    private static volatile Hk3ExactOrderData cachedData;
     final Map<UUID, Entry> entries = new LinkedHashMap<>();
     final Map<UUID, Entry> activeTokens = new HashMap<>();
 
@@ -42,7 +44,18 @@ public final class Hk3ExactOrderData extends SavedData {
     }
 
     static Hk3ExactOrderData get(MinecraftServer server) {
-        return Hk3SavedDataGuard.get(server, NAME, Hk3ExactOrderData::load, Hk3ExactOrderData::new);
+        if (server == cachedServer && cachedData != null) return cachedData;
+        var data = Hk3SavedDataGuard.get(server, NAME, Hk3ExactOrderData::load, Hk3ExactOrderData::new);
+        cachedServer = server;
+        cachedData = data;
+        return data;
+    }
+
+    static void clearCache(MinecraftServer server) {
+        if (cachedServer == server) {
+            cachedServer = null;
+            cachedData = null;
+        }
     }
 
     static Hk3ExactOrderData load(CompoundTag tag) {

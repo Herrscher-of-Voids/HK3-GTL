@@ -126,6 +126,7 @@ public final class Hk3WorldFarSurfaceService {
         WATCHES.clear();CACHE.clear();COPYING.clear();READING.values().forEach(read->DRAINING.add(read.future));READING.clear();turn=cacheBytes=0;version=0;failureLogged=false;
     }
     public static void tick(MinecraftServer server){
+        if(WATCHES.isEmpty()&&READING.isEmpty()&&DRAINING.isEmpty()&&COPYING.isEmpty())return;
         long deadline=System.nanoTime()+BUDGET_NANOS;
         long tick=server.getTickCount();
         finishReads(tick);

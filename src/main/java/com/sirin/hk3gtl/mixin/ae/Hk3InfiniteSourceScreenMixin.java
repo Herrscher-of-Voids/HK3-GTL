@@ -1,33 +1,35 @@
 package com.sirin.hk3gtl.mixin.ae;
 
-import appeng.api.stacks.AEKey;
-import appeng.api.stacks.AmountFormat;
 import appeng.client.gui.me.common.MEStorageScreen;
+import appeng.client.gui.me.common.RepoSlot;
 import appeng.core.localization.ButtonToolTips;
 import appeng.core.localization.Tooltips;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import appeng.menu.me.common.GridInventoryEntry;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSourceMenu;
-import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.Slot;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-@Mixin(value = MEStorageScreen.class, priority = 900, remap = false)
+@Mixin(value = MEStorageScreen.class, remap = false)
 public abstract class Hk3InfiniteSourceScreenMixin {
-    @WrapOperation(method = "renderSlot(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/inventory/Slot;)V",
-            remap = true, at = @At(value = "INVOKE", remap = false,
-            target = "Lappeng/api/stacks/AEKey;formatAmount(JLappeng/api/stacks/AmountFormat;)Ljava/lang/String;"))
-    private String hk3gtl$infiniteAmount(AEKey key, long amount, AmountFormat format, Operation<String> original) {
+    @Unique private boolean hk3gtl$isInfinite(GridInventoryEntry entry) {
         return ((Hk3InfiniteSourceMenu) ((MEStorageScreen<?>) (Object) this).getMenu())
-                .hk3gtl$infiniteSources().contains(key) ? "\u221e" : original.call(key, amount, format);
+                .hk3gtl$infiniteSources().contains(entry.getWhat());
     }
 
-    @WrapOperation(method = "renderGridInventoryEntryTooltip", at = @At(value = "INVOKE",
-            target = "Lappeng/core/localization/Tooltips;getAmountTooltip(Lappeng/core/localization/ButtonToolTips;Lappeng/api/stacks/AEKey;J)Lnet/minecraft/network/chat/Component;"))
-    private Component hk3gtl$infiniteTooltip(ButtonToolTips label, AEKey key, long amount,
-                                            Operation<Component> original) {
-        return ((Hk3InfiniteSourceMenu) ((MEStorageScreen<?>) (Object) this).getMenu())
-                .hk3gtl$infiniteSources().contains(key) ? label.text("\u221e").withStyle(Tooltips.MUTED_COLOR)
-                : original.call(label, key, amount);
+    @ModifyArg(method = {"renderSlot", "m_280092_"}, index = 4,
+            at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lappeng/client/gui/me/common/StackSizeRenderer;renderSizeLabel(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/gui/Font;FFLjava/lang/String;Z)V"))
+    private String hk3gtl$infiniteAmount(String text, @Local(argsOnly = true) Slot slot) {
+        return hk3gtl$isInfinite(((RepoSlot) slot).getEntry()) ? "\u221e" : text;
+    }
+
+    @ModifyArg(method = "renderGridInventoryEntryTooltip", index = 0, at = @At(value = "INVOKE", ordinal = 0,
+            target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
+    private Object hk3gtl$infiniteTooltip(Object text, @Local(argsOnly = true) GridInventoryEntry entry) {
+        return hk3gtl$isInfinite(entry) ? ButtonToolTips.StoredAmount.text("\u221e").withStyle(Tooltips.MUTED_COLOR) : text;
     }
 }

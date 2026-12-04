@@ -5,6 +5,7 @@ import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gtl.enhancedcore.common.recipe.GridEnergyRecipeInput;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
@@ -12,6 +13,7 @@ import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
 import com.sirin.hk3gtl.common.capability.Hk3EnergyTick;
 import com.sirin.hk3gtl.common.capability.Hk3RefundJournal;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.recipe.power.Hk3PortPayment;
 import com.sirin.hk3gtl.common.recipe.power.Hk3IsolatedPower;
 import com.sirin.hk3gtl.common.recipe.power.Hk3RecipePower;
@@ -24,6 +26,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -80,13 +84,37 @@ public abstract class Hk3IvNativePowerMixin implements Hk3PowerWork.Isolated {
         return fixed ? Hk3RecipePower.isolatedTick(tick) : tick;
     }
 
+    @ModifyVariable(method = "powerReady", at = @At("HEAD"), argsOnly = true, require = 0)
+    private BigInteger hk3gtl$checkChargedPower(BigInteger nominal) {
+        return Hk3DispatchEfficiency.charge(machine, nominal);
+    }
+
+    @ModifyArg(method = "advance", at = @At(value = "INVOKE", target =
+            "Lcom/gtladd/gtladditions/api/machine/trait/IWirelessNetworkEnergyHandler;consumeEnergy(Ljava/math/BigInteger;)Z"), index = 0, require = 0)
+    private BigInteger hk3gtl$chargeWireless(BigInteger delta) {
+        return Hk3DispatchEfficiency.charge(machine, delta.negate()).negate();
+    }
+
+    @ModifyExpressionValue(method = "advance", at = @At(value = "INVOKE", target =
+            "Ljava/math/BigInteger;longValueExact()J", ordinal = 1), require = 0)
+    private long hk3gtl$accountWiredBudget(long nominal) {
+        return Hk3DispatchEfficiency.charge(machine, nominal);
+    }
+
+    @ModifyArg(method = "advance", at = @At(value = "INVOKE", target =
+            "Ljava/math/BigInteger;add(Ljava/math/BigInteger;)Ljava/math/BigInteger;", ordinal = 1), index = 0, require = 0)
+    private BigInteger hk3gtl$reportWiredPower(BigInteger nominal) {
+        return Hk3DispatchEfficiency.charge(machine, nominal);
+    }
+
     @WrapOperation(method = "advance", at = @At(value = "INVOKE", target =
             "Lcom/gtl/enhancedcore/common/recipe/GridEnergyInputs;remove(Lcom/gregtechceu/gtceu/api/capability/IEnergyContainer;Lcom/gtl/enhancedcore/common/recipe/GridEnergyRecipeInput;J)J"))
     private long hk3gtl$withdrawExact(IEnergyContainer energy, GridEnergyRecipeInput grid, long amount, Operation<Long> original,
                                        @Share("committed") LocalRef<GTRecipe> committed, @Share("payment") LocalRef<Hk3EnergyTick> payment,
                                        @Share("portBudget") LocalRef<List<Hk3PortPayment.Port>> ports) {
         GTRecipe recipe = committed.get();
-        if (recipe == null) return original.call(energy, grid, amount);
+        long charged = Hk3DispatchEfficiency.charge(machine, amount);
+        if (recipe == null && charged == amount) return original.call(energy, grid, amount);
         if (!machine.getLevel().getServer().isSameThread()) return 0;
         var pending = Hk3RefundJournal.resume(machine);
         if (pending != null && !pending.finish(false)) return 0;
@@ -94,8 +122,8 @@ public abstract class Hk3IvNativePowerMixin implements Hk3PowerWork.Isolated {
         Hk3EnergyTick tick = Hk3RefundJournal.open(machine);
         boolean paid = false;
         try {
-            paid = Hk3PortPayment.pay(ports.get(), BigInteger.valueOf(amount), tick)
-                    && Hk3RecipePower.reserveHonkai(logic, Hk3DualEnergyCosts.getMergedCost(recipe), tick);
+            paid = Hk3PortPayment.pay(ports.get(), BigInteger.valueOf(charged), tick)
+                    && (recipe == null || Hk3RecipePower.reserveHonkai(logic, Hk3DualEnergyCosts.getMergedCost(recipe), tick));
             if (!paid) return 0;
             payment.set(tick);
             return amount;

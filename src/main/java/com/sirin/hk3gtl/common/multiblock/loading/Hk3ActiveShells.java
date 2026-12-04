@@ -83,6 +83,7 @@ public final class Hk3ActiveShells {
 
     @SubscribeEvent
     public static void loaded(ChunkEvent.Load event) {
+        if (CHUNKS.isEmpty() && RESET.isEmpty()) return;
         if (event.getLevel() instanceof ServerLevel level)
             LOADED.add(new LoadedChunk(level, event.getChunk().getPos().toLong()));
     }
@@ -90,6 +91,7 @@ public final class Hk3ActiveShells {
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        if (LOADED.isEmpty() && INDEXING.isEmpty() && PENDING.isEmpty() && RESETS.isEmpty()) return;
         LoadedChunk loaded;
         while ((loaded = LOADED.poll()) != null) {
             var chunks = CHUNKS.get(loaded.level);

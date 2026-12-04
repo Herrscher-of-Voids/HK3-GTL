@@ -88,6 +88,40 @@ final class Hk3BuildOrder {
         return stage == Stage.DONE;
     }
 
+    void buildAll(Runnable checkCancelled) {
+        if (runs != null) {
+            int steps = 0;
+            while (!runs.step()) if ((++steps & 4095) == 0) checkCancelled.run();
+            return;
+        }
+        if (stage == Stage.COUNT) {
+            for (int i = cursor, len = order.length; i < len; i++) {
+                counts[bucket(i)]++;
+                if ((i & 4095) == 0) checkCancelled.run();
+            }
+            cursor = 0;
+            stage = Stage.PREFIX;
+        }
+        if (stage == Stage.PREFIX) {
+            for (int i = cursor, len = counts.length; i < len; i++) {
+                int count = counts[i];
+                counts[i] = total;
+                total = Math.addExact(total, count);
+            }
+            if (total != order.length) throw new IllegalStateException("建造排序的计数与实体数量不一致");
+            cursor = 0;
+            stage = Stage.FILL;
+        }
+        if (stage == Stage.FILL) {
+            for (int i = cursor, len = order.length; i < len; i++) {
+                order[counts[bucket(i)]++] = i;
+                if ((i & 4095) == 0) checkCancelled.run();
+            }
+            cursor = order.length;
+            stage = Stage.DONE;
+        }
+    }
+
     int index(int sortedIndex) {
         if(runs!=null)return runs.index(sortedIndex);
         if (stage != Stage.DONE) throw new IllegalStateException("建造排序尚未完成");
@@ -110,6 +144,19 @@ final class Hk3BuildOrder {
             if(groupAt(order[mid])==group)low=mid+1;else high=mid;
         }
         return low;
+    }
+
+    /** 拆除倒序下跳过当前(阶段,区块)整段，直接返回下一区块段的拆除游标。 */
+    int dismantleNextChunkIndex(int cursor) {
+        if (runs != null) return runs.dismantleNextChunkIndex(cursor);
+        int sorted = size - 1 - cursor;
+        int group = groupAt(order[sorted]);
+        int low = 0, high = sorted;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (groupAt(order[mid]) == group) high = mid; else low = mid + 1;
+        }
+        return size - low;
     }
 
     private int groupAt(int index) { return phaseAt.applyAsInt(index)*chunkCount+chunkAt.applyAsInt(index); }

@@ -62,6 +62,7 @@ public abstract class Hk3NexusConfirmMenuMixin extends AEBaseMenu implements Hk3
     @Unique private BigInteger hk3gtl$requested;
     @Unique private CalculationStrategy hk3gtl$strategy;
     @Unique @GuiSync(42) public String hk3gtl$chanceText = "";
+    @Unique @GuiSync(43) public String hk3gtl$failureText = "";
     @Unique private List<Hk3ProbabilityOrderService.NexusQuote> hk3gtl$routes = List.of();
 
     @Inject(method = "<init>", at = @At("TAIL"))
@@ -70,6 +71,7 @@ public abstract class Hk3NexusConfirmMenuMixin extends AEBaseMenu implements Hk3
     }
 
     @Override public String hk3gtl$probabilityHint() { return hk3gtl$chanceText; }
+    @Override public String hk3gtl$planningFailure() { return hk3gtl$failureText; }
 
     @Override public void hk3gtl$startProbability(String attempts) {
         if (isClientSide()) { sendClientAction("hk3gtlNexusAttempts", attempts); return; }
@@ -99,6 +101,7 @@ public abstract class Hk3NexusConfirmMenuMixin extends AEBaseMenu implements Hk3
         hk3gtl$exactPlan = null;
         hk3gtl$routes = List.of();
         hk3gtl$chanceText = "";
+        hk3gtl$failureText = "";
     }
 
     protected Hk3NexusConfirmMenuMixin(MenuType<?> type, int id, Inventory inventory, Object host) {
@@ -146,6 +149,13 @@ public abstract class Hk3NexusConfirmMenuMixin extends AEBaseMenu implements Hk3
         selectedCpu = preview.host().availableCpu();
         hk3gtl$routes = List.of();
         hk3gtl$chanceText = "";
+        if (preview.planningFailed()) {
+            autoStart = false;
+            hk3gtl$failureText = preview.reason();
+            plan = preview.partialSummary();
+            if (plan != null) sendPacketToClient(new CraftConfirmPlanPacket(plan));
+            return;
+        }
         if (!preview.probabilityNeeds().isEmpty()) {
             autoStart = false;
             var summary = preview.summary();

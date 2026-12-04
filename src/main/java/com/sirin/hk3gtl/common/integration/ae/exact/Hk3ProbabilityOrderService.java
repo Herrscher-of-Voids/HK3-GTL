@@ -1408,6 +1408,7 @@ public final class Hk3ProbabilityOrderService {
             entry.escrow.values().removeIf(amount -> amount.signum() == 0);
         }
         entry.phase = pushed ? Phase.LOADED : Phase.COMPLETED;
+        if (pushed) binding.machine.getRecipeLogic().markLastRecipeDirty();
         if (!pushed) {
             entry.ledger.cancel();
             entry.ledger.withdrawUnstarted(entry.ledger.snapshot().pending().token());
@@ -1465,7 +1466,9 @@ public final class Hk3ProbabilityOrderService {
 
     private static Hk3ProbabilityOrderData.Entry locked(MetaMachine machine) {
         if (!(machine.getLevel() instanceof ServerLevel level)) return null;
-        return Hk3ProbabilityOrderData.get(level.getServer()).controllers.get(
+        var controllers = Hk3ProbabilityOrderData.get(level.getServer()).controllers;
+        if (controllers.isEmpty()) return null;
+        return controllers.get(
                 new Hk3ProbabilityOrderData.Location(level.dimension().location().toString(), machine.getPos().asLong()));
     }
 

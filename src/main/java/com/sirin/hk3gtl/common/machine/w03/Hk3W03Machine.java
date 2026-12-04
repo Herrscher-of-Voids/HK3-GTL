@@ -77,8 +77,17 @@ public final class Hk3W03Machine extends com.sirin.hk3gtl.common.machine.wonder.
         visualActive=active;sync();
     }
     private void updateTicket(ServerLevel level){
-        boolean needed=isFormed()&&(running||getRecipeLogic().isActive()||level.players().stream().anyMatch(player->
-                player.distanceToSqr(getPos().getX(),getPos().getY(),getPos().getZ())<2500d*2500));
+        boolean needed=false;
+        if(isFormed()){
+            if(running||getRecipeLogic().isActive()){
+                needed=true;
+            }else{
+                double px=getPos().getX(),py=getPos().getY(),pz=getPos().getZ();
+                for(var player:level.players()){
+                    if(player.distanceToSqr(px,py,pz)<2500d*2500){needed=true;break;}
+                }
+            }
+        }
         if(needed==ticket)return;
         ticket=needed;
         if(needed)level.getChunkSource().addRegionTicket(FIELD,new ChunkPos(getPos()),1,getPos().asLong());
@@ -86,9 +95,16 @@ public final class Hk3W03Machine extends com.sirin.hk3gtl.common.machine.wonder.
     }
     private void sync(){
         if(!(getLevel() instanceof ServerLevel level))return;
-        var packet=new Hk3W03FieldPacket(level.dimension().location(),getPos(),getFrontFacing(),isFormed(),visualActive,elapsed,epoch);
-        for(var player:level.players())if(player.distanceToSqr(getPos().getX(),getPos().getY(),getPos().getZ())<2500d*2500)
-            Hk3Network.CHANNEL.send(PacketDistributor.PLAYER.with(()->player),packet);
+        var players=level.players();
+        if(players.isEmpty())return;
+        double px=getPos().getX(),py=getPos().getY(),pz=getPos().getZ();
+        Hk3W03FieldPacket packet=null;
+        for(var player:players){
+            if(player.distanceToSqr(px,py,pz)<2500d*2500){
+                if(packet==null)packet=new Hk3W03FieldPacket(level.dimension().location(),getPos(),getFrontFacing(),isFormed(),visualActive,elapsed,epoch);
+                Hk3Network.CHANNEL.send(PacketDistributor.PLAYER.with(()->player),packet);
+            }
+        }
     }
     public Hk3LargeStructurePattern.Bounds bounds(){
         var r=Hk3UniversalTerminalBuilder.rotation(Direction.NORTH,getFrontFacing());

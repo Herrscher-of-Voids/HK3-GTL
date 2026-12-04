@@ -10,10 +10,8 @@ import com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib.gui.widget.ButtonWidget;
 import com.lowdragmc.lowdraglib.gui.widget.LabelWidget;
-import com.lowdragmc.lowdraglib.gui.widget.TextFieldWidget;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
-import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.sirin.hk3gtl.common.multiblock.build.Hk3UniversalTerminalBuilder;
 import com.sirin.hk3gtl.common.machine.wonder.Hk3WonderManagementPage;
 import net.minecraft.network.chat.Component;
@@ -40,8 +38,6 @@ public final class Hk3HyperionMachine extends com.sirin.hk3gtl.common.machine.wo
     private boolean verified;
     private Direction verifiedFacing;
     private String integrityText="尚未检查舰体";
-    @Persisted private String navigationDimension="minecraft:overworld";
-    @Persisted private int navigationX,navigationY=82,navigationZ;
 
     public Hk3HyperionMachine(IMachineBlockEntity holder) {
         super(holder,"H01");
@@ -134,7 +130,7 @@ public final class Hk3HyperionMachine extends com.sirin.hk3gtl.common.machine.wo
         tabs.add(new Hk3WonderManagementPage(this,this::createManagementWidget));return tabs;
     }
     private Widget createManagementWidget(Player player) {
-        return new WidgetGroup(0,0,300,275)
+        return new WidgetGroup(0,0,300,180)
                 .addWidget(new LabelWidget(8, 8, "hk3gtl.hyperion.title"))
                 .addWidget(new LabelWidget(8, 25, "hk3gtl.hyperion.size"))
                 .addWidget(new LabelWidget(8, 40, "hk3gtl.hyperion.anchor"))
@@ -155,21 +151,6 @@ public final class Hk3HyperionMachine extends com.sirin.hk3gtl.common.machine.wo
                 .addWidget(new ButtonWidget(8,141,284,20,new GuiTextureGroup(GuiTextures.BUTTON,new TextTexture("启停舰载工程")),click->{
                     if(!click.isRemote&&!Hk3HyperionJumpData.moving(this))getRecipeLogic().setWorkingEnabled(!getRecipeLogic().isWorkingEnabled());
                 }))
-                .addWidget(new LabelWidget(8,165,()->"舰载工程："+(getRecipeLogic().isActive()?"运行中":"等待物料、供能或许可")))
-                .addWidget(new LabelWidget(8,181,"hk3gtl.hyperion.navigation"))
-                .addWidget(new TextFieldWidget(8,195,284,16,()->navigationDimension,value->{navigationDimension=value;markNavigationDirty();})
-                        .setResourceLocationOnly().setMaxStringLength(128))
-                .addWidget(new TextFieldWidget(8,215,90,16,()->Integer.toString(navigationX),value->{navigationX=Integer.parseInt(value);markNavigationDirty();})
-                        .setNumbersOnly(-30_000_000,30_000_000))
-                .addWidget(new TextFieldWidget(105,215,90,16,()->Integer.toString(navigationY),value->{navigationY=Integer.parseInt(value);markNavigationDirty();})
-                        .setNumbersOnly(-20_000,20_000))
-                .addWidget(new TextFieldWidget(202,215,90,16,()->Integer.toString(navigationZ),value->{navigationZ=Integer.parseInt(value);markNavigationDirty();})
-                        .setNumbersOnly(-30_000_000,30_000_000))
-                .addWidget(new ButtonWidget(8,235,284,20,new GuiTextureGroup(GuiTextures.BUTTON,new TextTexture("hk3gtl.hyperion.jump")),click->{
-                    if(!click.isRemote)Hk3HyperionJumpData.get(getLevel().getServer()).start(this,(net.minecraft.server.level.ServerPlayer)player,
-                            navigationDimension,new BlockPos(navigationX,navigationY,navigationZ));
-                }))
-                .addWidget(new LabelWidget(8,259,()->isRemote()?"":Hk3HyperionJumpData.get(getLevel().getServer()).status()));
+                .addWidget(new LabelWidget(8,165,()->"舰载工程："+(getRecipeLogic().isActive()?"运行中":"等待物料、供能或许可")));
     }
-    private void markNavigationDirty() {if(!isRemote())((net.minecraft.world.level.block.entity.BlockEntity)getHolder()).setChanged();}
 }

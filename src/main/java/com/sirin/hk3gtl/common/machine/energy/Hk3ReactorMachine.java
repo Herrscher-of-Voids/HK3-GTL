@@ -171,16 +171,19 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
     }
 
     private void thermalTick() {
+        boolean dirty = false;
         if (reconcileGeneration) {
             reconcileGeneration();
             reconcileGeneration = false;
+            dirty = true;
         }
+        double previous = heat;
         heat = Math.max(0, heat + (loadedFuel.isEmpty() ? -2
                 : fuelHeatPerTick * fuelMultiplier * rodsPerBatch * activityMultiplier));
         if (isFormed() && getOffsetTimer() % 20 == 0 && heat > 0)
             heat -= Hk3ReactorCooling.cool(this, highGradeFuel, heat, rodsPerBatch, activityMultiplier);
         if (heat >= heatLimit) meltDown();
-        markDirty();
+        if (dirty || heat != previous) markDirty();
     }
 
     private void meltDown() {

@@ -41,9 +41,16 @@ public final class Hk3EggScenePaths {
     }
     @SubscribeEvent public static void tick(TickEvent.PlayerTickEvent e){
         if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;
-        var s=Hk3EggRuntime.state(p);long now=p.server.overworld().getGameTime();boolean continuous=s.getLong("sceneTick")==now-1;var memory=Hk3EggBuildMemory.get(p.serverLevel());
+        var s=Hk3EggRuntime.state(p);long now=p.server.overworld().getGameTime();
+        boolean hasLava=s.contains("lavaBridgeStart");
+        if(!hasLava&&now%5!=0){
+            if(s.getLong("sceneTick")!=now-1){s.remove("doorGaze");s.remove("armorGaze");s.remove("armorWatched");}
+            s.putLong("sceneTick",now);
+            return;
+        }
+        boolean continuous=s.getLong("sceneTick")==now-1;var memory=Hk3EggBuildMemory.get(p.serverLevel());
         if(!continuous){s.remove("doorGaze");s.remove("armorGaze");s.remove("armorWatched");}
-        if(s.contains("lavaBridgeStart")&&s.getString("lavaBridgeDim").equals(p.level().dimension().location().toString())&&p.onGround()&&!p.isOnFire()&&!p.isInLava()){
+        if(hasLava&&s.getString("lavaBridgeDim").equals(p.level().dimension().location().toString())&&p.onGround()&&!p.isOnFire()&&!p.isInLava()){
             var start=BlockPos.of(s.getLong("lavaBridgeStart"));var feet=p.blockPosition().below();int offset=s.getInt("lavaBridgeAxis")==0?feet.getX()-start.getX():feet.getZ()-start.getZ();
             boolean inline=feet.getY()==start.getY()&&(s.getInt("lavaBridgeAxis")==0?feet.getZ()==start.getZ():feet.getX()==start.getX());
             if(inline&&offset>=0&&offset<20){
@@ -82,8 +89,10 @@ public final class Hk3EggScenePaths {
     }
     @SubscribeEvent public static void pickup(PlayerEvent.ItemPickupEvent e){
         if(!(e.getEntity() instanceof ServerPlayer p))return;var s=Hk3EggRuntime.state(p);if(!s.getBoolean("fieldTrip"))return;var stack=e.getStack();if(stack.isEmpty())return;int bit=0;
-        if(stack.is(ItemTags.LOGS))bit|=4;if(stack.is(ItemTags.FISHES))bit|=2;if(stack.is(ItemTags.create(new net.minecraft.resources.ResourceLocation("forge","ores")))||stack.is(ItemTags.create(new net.minecraft.resources.ResourceLocation("forge","raw_materials"))))bit|=1;s.putInt("fieldGoods",s.getInt("fieldGoods")|bit);
+        if(stack.is(ItemTags.LOGS))bit|=4;if(stack.is(ItemTags.FISHES))bit|=2;if(stack.is(FORGE_ORES)||stack.is(FORGE_RAW_MATERIALS))bit|=1;s.putInt("fieldGoods",s.getInt("fieldGoods")|bit);
     }
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> FORGE_ORES=ItemTags.create(new net.minecraft.resources.ResourceLocation("forge","ores"));
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> FORGE_RAW_MATERIALS=ItemTags.create(new net.minecraft.resources.ResourceLocation("forge","raw_materials"));
     @SubscribeEvent public static void died(net.minecraftforge.event.entity.living.LivingDeathEvent e){if(e.getEntity() instanceof ServerPlayer p){var s=Hk3EggRuntime.state(p);s.remove("fieldTrip");s.remove("departedHome");s.remove("armorWatched");}}
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p){var s=Hk3EggRuntime.state(p);s.remove("sceneTick");s.remove("fieldTrip");s.remove("departedHome");}}
 }

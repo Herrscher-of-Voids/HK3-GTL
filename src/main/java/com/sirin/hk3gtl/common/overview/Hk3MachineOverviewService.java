@@ -10,11 +10,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -22,6 +25,7 @@ import java.util.UUID;
  */
 @Mod.EventBusSubscriber(modid = "hk3gtl")
 public final class Hk3MachineOverviewService {
+    private static final Map<String, ResourceKey<Level>> DIMENSIONS = new HashMap<>();
     private Hk3MachineOverviewService() {}
     public static void register(MetaMachine machine, UUID team) {
         ServerLevel level = serverLevel(machine);
@@ -43,12 +47,16 @@ public final class Hk3MachineOverviewService {
         ServerLevel level = serverLevel(machine);
         if (level == null || Hk3MachineOverviewHooks.isPending(level, machine.getPos())) return;
         Hk3MachineOverviewData data = Hk3MachineOverviewData.get(level.getServer());
-        if (Hk3MachineOverviewHooks.needsLoadVerification(data.entry(dimension(level), machine.getPos().asLong()),
+        String dim = dimension(level);
+        long pos = machine.getPos().asLong();
+        Hk3MachineOverviewData.Entry existing = data.entry(dim, pos);
+        if (existing == null) return;
+        if (Hk3MachineOverviewHooks.needsLoadVerification(existing,
                 machine instanceof com.sirin.hk3gtl.common.machine.Hk3WorkableMultiblockMachine)) {
             Hk3MachineOverviewHooks.loaded(machine);
             return;
         }
-        data.observe(dimension(level), machine.getPos().asLong(),
+        data.observe(dim, pos,
                 Hk3MachineOverviewAdapter.describe(machine), Hk3MachineOverviewAdapter.sample(machine), tick(level));
     }
     public static void invalidated(MetaMachine machine) { observe(machine); }
@@ -80,7 +88,9 @@ public final class Hk3MachineOverviewService {
     private static void refresh(MinecraftServer server, Hk3MachineOverviewData data, Hk3MachineOverviewData.Entry entry) {
         boolean loaded = false;
         try {
-            ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(entry.dimension())));
+            var dimKey = DIMENSIONS.computeIfAbsent(entry.dimension(),
+                    id -> ResourceKey.create(Registries.DIMENSION, new ResourceLocation(id)));
+            ServerLevel level = server.getLevel(dimKey);
             BlockPos pos = BlockPos.of(entry.position());
             if (level != null && Hk3MachineOverviewHooks.isPending(level, pos)) return;
             if (level == null || !level.hasChunkAt(pos)) { data.unloaded(entry.dimension(), entry.position()); return; }

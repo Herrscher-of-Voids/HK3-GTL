@@ -10,8 +10,28 @@ base {
 version = mod_version
 group = project.maven_group
 
+def hk3MixinRefmap = layout.buildDirectory.dir("classes/java/mixinMapping")
+def hk3ModMetadata = layout.buildDirectory.dir("generated/modMetadata")
+sourceSets {
+    mixinMapping {
+        java.srcDir("src/main/java")
+        java.include("com/sirin/hk3gtl/mixin/**")
+        resources.srcDir("src/main/resources")
+        resources.include("hk3gtl.mixins.json")
+        compileClasspath = sourceSets.main.output.classesDirs + sourceSets.main.compileClasspath
+    }
+}
+
+def hk3DevModClasses = [layout.buildDirectory.dir("classes/java/main"), hk3MixinRefmap,
+        layout.buildDirectory.dir("resources/main"), hk3ModMetadata].collect {
+    "main%%" + it.get().asFile.absolutePath
+}.join(File.pathSeparator)
+
 loom {
     silentMojangMappingsLicense()
+    mixin {
+        add(sourceSets.mixinMapping, "hk3gtl-refmap.json") { include("hk3gtl.mixins.json") }
+    }
 
     forge {
         dataGen {
@@ -23,14 +43,15 @@ loom {
 
     runConfigs.named("data").configure {
         programArg("--existing=" + file("src/main/resources").absolutePath)
+        environmentVariable("MOD_CLASSES", hk3DevModClasses)
     }
 
     runConfigs.named("client").configure {
-        environmentVariable("MOD_CLASSES", "main%%" + file("build/classes/java/main").absolutePath)
+        environmentVariable("MOD_CLASSES", hk3DevModClasses)
     }
 
     runConfigs.named("server").configure {
-        environmentVariable("MOD_CLASSES", "main%%" + file("build/classes/java/main").absolutePath)
+        environmentVariable("MOD_CLASSES", hk3DevModClasses)
     }
 }
 
@@ -207,7 +228,8 @@ dependencies {
     modRuntimeOnly(files("libs/wmp-1.7.0.jar"))
 
     // ── Mixin Extras ──
-    implementation(annotationProcessor("io.github.llamalad7:mixinextras-common:${project.mixinextras_version}"))
+    implementation("io.github.llamalad7:mixinextras-common:${project.mixinextras_version}")
+    mixinMappingAnnotationProcessor("io.github.llamalad7:mixinextras-common:${project.mixinextras_version}")
     implementation(include("io.github.llamalad7:mixinextras-forge:${project.mixinextras_version}"))
     implementation(include("org.tukaani:xz:1.10"))
 
@@ -225,8 +247,11 @@ tasks.register("extractCgseCompileJar", Copy) {
     into(layout.buildDirectory.dir("generated/compile-deps"))
 }
 tasks.named("compileJava").configure {
-    dependsOn("extractCgseCompileJar")
-    doFirst { classpath = classpath.plus(files(layout.buildDirectory.file("generated/compile-deps/cgse-engine-0.3.3.jar"))) }
+    classpath += files(layout.buildDirectory.file("generated/compile-deps/cgse-engine-0.3.3.jar"))
+            .builtBy(tasks.named("extractCgseCompileJar"))
+}
+tasks.named("compileMixinMappingJava", JavaCompile).configure {
+    options.compilerArgs.add("-proc:only")
 }
 
 def hk3ModsTomlProps = [
@@ -261,115 +286,142 @@ tasks.register("hk3gtlRestoreSourceBlueprints", Exec) {
         manifest.files.collect { file(it.path) }
     })
     onlyIf { hk3SourceBlueprintManifest.isFile() }
-    commandLine("python", "tools/restore_source_blueprints.py")
+    commandLine("python", "tools/restore_source_blueprints.py", "--keep-existing")
 }
 
+def hk3StructurePython = providers.exec {
+    commandLine("python", "-c", "import sys,zlib; from importlib.metadata import version; print(sys.version, zlib.ZLIB_RUNTIME_VERSION, *(version(p) for p in ('numpy','scipy','nbtlib')))")
+}.standardOutput.asText.map { it.trim() }
+def hk3CompactResources = layout.buildDirectory.dir("generated/compactResources")
+def hk3CompactReport = layout.buildDirectory.dir("reports/compact-structures")
+def hk3IncrementalResources = "tools/build_incremental_resources.py"
+def hk3ResourceSource = file("src/main/resources")
+def hk3WriteInventory = { File root, List trees ->
+    root.parentFile.mkdirs()
+    root.setText(groovy.json.JsonOutput.toJson(trees.collect { tree ->
+        tree[1].files.collect { tree[0].toPath().relativize(it.toPath()).toString().replace('\\', '/') }.sort()
+    }), "UTF-8")
+}
+def hk3ResourceTask = { task, mode, output, python, scripts ->
+    def state = layout.buildDirectory.file("reports/${mode}-units.json")
+    task.inputs.files([hk3IncrementalResources] + scripts).withPathSensitivity(PathSensitivity.RELATIVE)
+    task.inputs.property("python", python)
+    task.outputs.dir(output)
+    task.outputs.file(state)
+    task.outputs.cacheIf { true }
+    task.executable("python")
+    task.argumentProviders.add({ [hk3IncrementalResources, mode, output.get().asFile.absolutePath,
+            state.get().asFile.absolutePath, python.get()] } as CommandLineArgumentProvider)
+}
 tasks.register("hk3gtlCompactStructures", Exec) {
     dependsOn("hk3gtlRestoreSourceBlueprints")
     inputs.files(fileTree("src/main/resources/data/hk3gtl/approved_architecture"),
             fileTree("src/main/resources/data/hk3gtl/structures/approved"),
             fileTree("src/main/resources/data/hk3gtl/structures/approved_preview"),
-            fileTree("src/main/resources/data/hk3gtl/structures/compact"),
-            file("tools/structure_delivery/compact_runtime_structures.py"),
-            file("tools/structure_delivery/build_late_approved_resources_20261026.py"))
-    outputs.dir(layout.buildDirectory.dir("generated/compactResources"))
-    environment("HK3GTL_COMPACT_OUTPUT", layout.buildDirectory.dir("generated/compactResources/data/hk3gtl").get().asFile.absolutePath)
-    environment("HK3GTL_COMPACT_LOG", layout.buildDirectory.dir("reports/compact-structures").get().asFile.absolutePath)
-    commandLine("python", "tools/structure_delivery/compact_runtime_structures.py")
+            fileTree("src/main/resources/data/hk3gtl/structures/compact")).withPathSensitivity(PathSensitivity.RELATIVE)
+    hk3ResourceTask(delegate, "compact", hk3CompactResources, hk3StructurePython, [
+            "tools/structure_delivery/compact_runtime_structures.py",
+            "tools/structure_delivery/build_late_approved_resources_20261026.py",
+            "tools/structure_delivery/project_paths.py"])
+    def report = hk3CompactReport.map { it.file("compact-resource-verification.json") }
+    outputs.file(report)
+    argumentProviders.add({ [report.get().asFile.absolutePath] } as CommandLineArgumentProvider)
 }
 
 def hk3InternalResources = ["assets/hk3gtl/provenance/**", "data/hk3gtl_r110_test/**",
         "data/hk3gtl/research_registry/**", "data/hk3gtl/stage_registry/**",
         "data/hk3gtl/structures/w*_approved.json"]
+def hk3StructureSources = ["data/hk3gtl/structures/**", "data/hk3gtl/compact_architecture/**", "assets/hk3gtl/models/scene/**",
+        "data/hk3gtl/catalog/multiblock_pattern_library.json", "assets/hk3gtl/ftbquests/chapters/hk3_multiblock_patterns.snbt"]
+def hk3StructureExcludes = ["data/hk3gtl/approved_architecture/**", "data/hk3gtl/structures/approved/*.nbt",
+        "data/hk3gtl/structures/approved_preview/**"]
+def hk3StructureLanguage = "assets/hk3gtl/lang/zh_cn.json"
 def hk3XzGeometry = providers.gradleProperty("hk3XzGeometry").map { it.toBoolean() }.orElse(false)
-processResources {
-    inputs.property("hk3XzGeometry", hk3XzGeometry)
-    exclude(hk3InternalResources)
-    dependsOn("hk3gtlCompactStructures")
-    doFirst {
-        delete(destinationDir)
-    }
-    from(layout.buildDirectory.dir("generated/compactResources"))
-    exclude("data/hk3gtl/approved_architecture/**", "data/hk3gtl/structures/approved/*.nbt",
-            "data/hk3gtl/structures/approved_preview/**")
-    inputs.properties(hk3ModsTomlProps)
-    inputs.files("tools/optimize_runtime_textures.py", "tools/sanitize_release_resources.py")
-    inputs.files("tools/compact_runtime_blueprints.py", "tools/compact_runtime_scenes.py", "tools/compress_runtime_geometry.py")
-    inputs.files("tools/hollow_runtime_structures.py", "tools/structure_delivery/hollow_blueprint.py",
-            "tools/structure_delivery/hollow_scene_resources.py")
-    inputs.files("tools/generate_multiblock_pattern_library.py",
-            "src/main/java/com/sirin/hk3gtl/common/machine/wonder/Hk3WonderCatalog.java")
-    filteringCharset = "UTF-8"
-
-    filesMatching("META-INF/mods.toml") {
-        expand hk3ModsTomlProps
-    }
-
-    exclude("META-INF/mods.toml")
-    doLast {
-        exec {
-            commandLine("python", "tools/hollow_runtime_structures.py", destinationDir.absolutePath,
-                    layout.buildDirectory.file("reports/runtime-hollow-structures.json").get().asFile.absolutePath)
-        }
-        exec {
-            commandLine("python", "tools/generate_multiblock_pattern_library.py", destinationDir.absolutePath)
-        }
-        exec {
-            commandLine("python", "tools/optimize_runtime_textures.py", destinationDir.absolutePath,
-                    layout.buildDirectory.file("reports/runtime-textures.json").get().asFile.absolutePath)
-        }
-        exec {
-            commandLine("python", "tools/compact_runtime_blueprints.py", destinationDir.absolutePath,
-                    layout.buildDirectory.file("reports/runtime-blueprints.json").get().asFile.absolutePath)
-        }
-        exec {
-            commandLine("python", "tools/compact_runtime_scenes.py", destinationDir.absolutePath,
-                    layout.buildDirectory.file("reports/runtime-scenes.json").get().asFile.absolutePath)
-        }
-        exec {
-            commandLine("python", "tools/sanitize_release_resources.py", destinationDir.absolutePath)
-        }
-        if (hk3XzGeometry.get()) {
-            exec {
-                commandLine("python", "tools/compress_runtime_geometry.py", destinationDir.absolutePath)
-            }
-        }
-    }
+def hk3RuntimeStructures = layout.buildDirectory.dir("generated/runtimeStructures")
+def hk3StructureReports = ["runtime-hollow-structures.json", "runtime-blueprints.json", "runtime-scenes.json"].collect { name ->
+    layout.buildDirectory.file("reports/${name}")
 }
 
-// Independent tests may read reviewed originals; neither development runtime nor JAR copies them.
+tasks.register("hk3gtlRuntimeStructures", Exec) {
+    dependsOn("hk3gtlCompactStructures")
+    def raw = fileTree(hk3ResourceSource) {
+        include(hk3StructureSources)
+        exclude(hk3InternalResources + hk3StructureExcludes)
+    }
+    def generated = files(hk3CompactResources).asFileTree
+    def inventory = file("${temporaryDir}/inputs.json")
+    inputs.files(raw, generated, file("src/main/resources/${hk3StructureLanguage}"),
+            "src/main/java/com/sirin/hk3gtl/common/machine/wonder/Hk3WonderCatalog.java").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("hk3XzGeometry", hk3XzGeometry)
+    hk3ResourceTask(delegate, "runtime", hk3RuntimeStructures, hk3StructurePython, [
+            "tools/hollow_runtime_structures.py", "tools/structure_delivery/hollow_blueprint.py",
+            "tools/structure_delivery/hollow_scene_resources.py", "tools/generate_multiblock_pattern_library.py",
+            "tools/compact_runtime_blueprints.py", "tools/compact_runtime_scenes.py", "tools/compress_runtime_geometry.py",
+            "tools/sanitize_release_resources.py"])
+    hk3StructureReports.eachWithIndex { report, index -> outputs.file(report).withPropertyName("structureReport${index}") }
+    doFirst {
+        def root = hk3CompactResources.get().asFile
+        hk3WriteInventory(inventory, [[hk3ResourceSource, raw], [root, generated]])
+    }
+    argumentProviders.add({ [inventory.absolutePath, hk3CompactResources.get().asFile.absolutePath,
+            hk3XzGeometry.get().toString()] } as CommandLineArgumentProvider)
+}
+
+def hk3Textures = "assets/hk3gtl/textures/**"
+def hk3RuntimeTextures = layout.buildDirectory.dir("generated/runtimeTextures")
+def hk3TextureReport = layout.buildDirectory.file("reports/runtime-textures.json")
+def hk3ImagePython = providers.exec {
+    commandLine("python", "-c", "import sys,zlib; from PIL import __version__; print(sys.version, zlib.ZLIB_RUNTIME_VERSION, __version__)")
+}.standardOutput.asText.map { it.trim() }
+
+tasks.register("hk3gtlRuntimeTextures", Exec) {
+    def images = fileTree(hk3ResourceSource) { include(hk3Textures) }
+    def inventory = file("${temporaryDir}/inputs.json")
+    inputs.files(images).withPathSensitivity(PathSensitivity.RELATIVE)
+    hk3ResourceTask(delegate, "textures", hk3RuntimeTextures, hk3ImagePython,
+            ["tools/optimize_runtime_textures.py", "tools/sanitize_release_resources.py"])
+    outputs.file(hk3TextureReport)
+    doFirst { hk3WriteInventory(inventory, [[hk3ResourceSource, images]]) }
+    argumentProviders.add({ [inventory.absolutePath, hk3TextureReport.get().asFile.absolutePath] } as CommandLineArgumentProvider)
+}
+
+def hk3PublicResources = layout.buildDirectory.dir("generated/publicResources")
+sourceSets.main.resources.exclude(hk3StructureSources + hk3Textures)
+tasks.register("hk3gtlPublicResources", Exec) {
+    dependsOn("hk3gtlRuntimeStructures", "hk3gtlRuntimeTextures")
+    def raw = fileTree(hk3ResourceSource) {
+        exclude(hk3StructureSources + hk3Textures + hk3InternalResources + hk3StructureExcludes + "META-INF/mods.toml")
+    }
+    def structures = files(hk3RuntimeStructures).asFileTree
+    def textures = files(hk3RuntimeTextures).asFileTree
+    def inventory = file("${temporaryDir}/inputs.json")
+    inputs.files(raw, structures, textures).withPathSensitivity(PathSensitivity.RELATIVE)
+    hk3ResourceTask(delegate, "public", hk3PublicResources, hk3ImagePython, ["tools/sanitize_release_resources.py"])
+    doFirst {
+        hk3WriteInventory(inventory, [[hk3ResourceSource, raw],
+                [hk3RuntimeStructures.get().asFile, structures], [hk3RuntimeTextures.get().asFile, textures]])
+    }
+    argumentProviders.add({ [inventory.absolutePath, hk3RuntimeStructures.get().asFile.absolutePath,
+            hk3RuntimeTextures.get().asFile.absolutePath] } as CommandLineArgumentProvider)
+}
+processResources {
+    dependsOn("hk3gtlPublicResources")
+    from(hk3PublicResources)
+    exclude { !it.file.toPath().startsWith(hk3PublicResources.get().asFile.toPath()) }
+    outputs.cacheIf { true }
+}
+
 sourceSets.test.runtimeClasspath += files("src/main/resources")
 
-tasks.register("hk3gtlWriteModsTomlToClasses", Copy) {
-    // 必须把展开属性登记为任务输入：否则改 gradle.properties 版本号后任务被判 UP-TO-DATE，
-    // jar 内 mods.toml 会残留旧版本号（欢迎自检页版本与说明取自运行时 mods.toml）
+tasks.register("hk3gtlWriteModsToml", Copy) {
     inputs.properties(hk3ModsTomlProps)
-    filteringCharset = "UTF-8"
     from("src/main/resources/META-INF/mods.toml")
-    into(layout.buildDirectory.dir("classes/java/main/META-INF"))
+    into(hk3ModMetadata.map { it.dir("META-INF") })
     expand hk3ModsTomlProps
-    doFirst {
-        // Copy 的增量输出可能保留旧文件，写入前删除以保证版本范围与源码一致。
-        file("${layout.buildDirectory.get()}/classes/java/main/META-INF/mods.toml").delete()
-    }
 }
-
-tasks.register("hk3gtlSyncDevResourcesToClasses", Copy) {
-    dependsOn("processResources")
-    doFirst {
-        delete(new File(destinationDir, "assets"), new File(destinationDir, "data"))
-    }
-    from(layout.buildDirectory.dir("resources/main")) {
-        // mods.toml 由专用任务展开，禁止旧资源副本并发覆盖锁定后的版本范围。
-        exclude("META-INF/mods.toml")
-    }
-    into(layout.buildDirectory.dir("classes/java/main"))
-}
-
-tasks.named("classes").configure {
-    dependsOn("hk3gtlWriteModsTomlToClasses")
-    dependsOn("hk3gtlSyncDevResourcesToClasses")
-}
+sourceSets.main.output.dir(hk3ModMetadata, builtBy: tasks.named("hk3gtlWriteModsToml"))
+sourceSets.main.output.dir(hk3MixinRefmap, builtBy: tasks.named("compileMixinMappingJava"))
+tasks.named("classes").configure { dependsOn("hk3gtlWriteModsToml", "compileMixinMappingJava") }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
@@ -382,6 +434,9 @@ tasks.withType(AbstractCopyTask).configureEach {
 }
 
 tasks.named("remapJar").configure {
+    def auditIndex = layout.buildDirectory.file("reports/release-audit-index.json")
+    localState.register(auditIndex)
+    inputs.files(tasks.named("compileMixinMappingJava").map { it.outputs.files })
     inputs.file("tools/audit_release_jar.py")
     inputs.files(fileTree("src/main/resources/data/hk3gtl/structures") {
         include("w*_approved.json", "approved/*.json")
@@ -389,7 +444,7 @@ tasks.named("remapJar").configure {
     doLast {
         exec {
             commandLine("python", "tools/audit_release_jar.py", archiveFile.get().asFile.absolutePath,
-                    file("src/main/resources").absolutePath)
+                    file("src/main/resources").absolutePath, auditIndex.get().asFile.absolutePath)
         }
     }
 }
@@ -426,6 +481,8 @@ java {
 }
 
 jar {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     // Reviewed originals remain in the workspace; production uses one lossless stream per structure.
     exclude("data/hk3gtl/approved_architecture/**", "data/hk3gtl/structures/approved/*.nbt",

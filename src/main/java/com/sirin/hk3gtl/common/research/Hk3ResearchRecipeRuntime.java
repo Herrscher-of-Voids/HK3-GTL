@@ -18,6 +18,8 @@ import java.util.*;
 public final class Hk3ResearchRecipeRuntime {
     public static final String PLAN="hk3gtlExecutionPlan", MERGED="hk3gtlExecutionPlans";
     private static final String CIRCUIT_ANALYSIS="industrial_circuit_sample_analysis_";
+    private static final Set<String> LIQUID_ROLES=Set.of("I02","I03","I04","I05","I06","I07","I17","NETWORK_INJECTION");
+    private static final String[] CROSS_DOMAIN_FACTS={"wonder_W09","wonder_W11","wonder_W13","wonder_W14"};
     private static final Map<String,Hk3ResearchProcessPlans.Plan> PLANS=index();
     private Hk3ResearchRecipeRuntime() {}
     private static Map<String,Hk3ResearchProcessPlans.Plan> index(){
@@ -69,10 +71,26 @@ public final class Hk3ResearchRecipeRuntime {
             String path=recipe.id.getPath();String name=path.substring(path.lastIndexOf('/')+1);
             return !PLANS.containsKey(name);
         }
-        return allowed(machine,PLANS.get(id),recipe.id.toString());
+        var p=PLANS.get(id);
+        return allowed(machine,p,executedType(p,recipe.id));
     }
     private static boolean knownRecipe(GTRecipe recipe){
         String path=recipe.id.getPath();return PLANS.containsKey(path.substring(path.lastIndexOf('/')+1));
+    }
+    private static GTRecipeType executedType(Hk3ResearchProcessPlans.Plan plan,net.minecraft.resources.ResourceLocation id){
+        if(plan==null)return null;
+        String ns=id.getNamespace();
+        if(!ns.equals("hk3gtl")&&!ns.equals("gtceu"))return null;
+        String path=id.getPath();
+        var type=Hk3ResearchProcessTypes.of(plan);
+        if(matchesPath(type,plan.id(),path))return type;
+        var large=GTRecipeTypes.LARGE_CHEMICAL_RECIPES;
+        return type==GTRecipeTypes.CHEMICAL_RECIPES&&matchesPath(large,plan.id(),path)?large:null;
+    }
+    private static boolean matchesPath(GTRecipeType type,String id,String path){
+        String prefix=type.registryName.getPath();
+        int len=prefix.length();
+        return path.length()==len+1+id.length()&&path.charAt(len)=='/'&&path.startsWith(prefix)&&path.endsWith(id);
     }
     private static GTRecipeType executedType(Hk3ResearchProcessPlans.Plan plan,String recipe){
         if(plan==null)return null;
@@ -86,6 +104,10 @@ public final class Hk3ResearchRecipeRuntime {
         String path=type.registryName.getPath()+"/"+id;
         return recipe.equals("hk3gtl:"+path)||recipe.equals("gtceu:"+path);
     }
+    private static boolean hasRecipeType(GTRecipeType[] types,GTRecipeType target){
+        for(var t:types)if(t==target)return true;
+        return false;
+    }
     private record Source(UUID owner,UUID team) {}
     private static Source source(MetaMachine machine){
         if(machine instanceof Hk3WorkableMultiblockMachine owned)return new Source(owned.getOwnerUUID(),owned.getResearchTeamUUID());
@@ -94,11 +116,13 @@ public final class Hk3ResearchRecipeRuntime {
         return new Source(owner,Hk3ResearchTeams.scope(machine.getLevel().getServer(),owner));
     }
     private static boolean allowed(MetaMachine machine,Hk3ResearchProcessPlans.Plan p,String recipe){
-        var type=executedType(p,recipe);
+        return allowed(machine,p,executedType(p,recipe));
+    }
+    private static boolean allowed(MetaMachine machine,Hk3ResearchProcessPlans.Plan p,GTRecipeType type){
         if(type==null||!Hk3IndustrialExtensionPolicy.permits(p.role(),p.provisional())
                 ||machine.getLevel()==null||machine.getLevel().getServer()==null)return false;
         // 必须实际注册对应类型；切换界面当前模式不能改变固定工艺身份。
-        if(!Arrays.asList(machine.getDefinition().getRecipeTypes()).contains(type))return false;
+        if(!hasRecipeType(machine.getDefinition().getRecipeTypes(),type))return false;
         if (p.role().equals("GTL_SUPRACHRONAL_ASSEMBLY_LINE") && p.id().startsWith("approved_")
                 && p.requirements().isEmpty() && p.requiredFacts().isEmpty() && p.facts().isEmpty()
                 && p.experiment().isBlank() && p.inputHw() == 0) return true;
@@ -111,16 +135,17 @@ public final class Hk3ResearchRecipeRuntime {
             if(machine instanceof Hk3HonkaiAbsorptionMachine){
                 if(!Hk3IndustrialProcessRoles.acceptsCollectionRole(p.role(),machine.getDefinition().getRecipeTypes().length))return false;
             }else if(machine instanceof Hk3ResearchProcessMachine process){if(!p.role().equals(process.researchRole()))return false;}
-            else if(!Set.of("I02","I03","I04","I05","I06","I07","I17","NETWORK_INJECTION").contains(p.role()))return false;
+            else if(!LIQUID_ROLES.contains(p.role()))return false;
             if(machine instanceof Hk3SpectrumAnalysisMachine && !p.role().equals("I02"))return false;
             if(!Hk3ResearchExecutionContracts.permitsMachine(data,scope,p.role(),data.hasReviewPermission(scope,2)))return false;
         }else if(!p.role().startsWith("GT"))return false;
-        if(!p.requirements().stream().allMatch(r->data.permits(scope,r)))return false;
-        if(!p.requiredFacts().stream().allMatch(fact->data.hasProcessFact(scope,fact)))return false;
+        for(var r:p.requirements())if(!data.permits(scope,r))return false;
+        for(var fact:p.requiredFacts())if(!data.hasProcessFact(scope,fact))return false;
         if(!Hk3ResearchEvidenceAnalysis.ready(data,scope,p.id()))return false;
         if(p.id().startsWith(CIRCUIT_ANALYSIS)&&!data.hasCircuitTechnology(scope,p.id().substring(CIRCUIT_ANALYSIS.length())))return false;
-        if(p.id().equals("wonder_cross_domain_validation")&&!java.util.stream.Stream.of("W09","W11","W13","W14")
-                .allMatch(role->data.hasProcessFact(scope,"wonder_"+role)))return false;
+        if(p.id().equals("wonder_cross_domain_validation")){
+            for(var fact:CROSS_DOMAIN_FACTS)if(!data.hasProcessFact(scope,fact))return false;
+        }
         // 加强观测读取真实会面许可；基础QOM校准不能代替，资格/场景尚未接入时保持关闭。
         if(p.id().equals("industrial_enhanced_beacon_signal")&&!data.hasProcessFact(scope,"cocoon_authorization"))return false;
         return !Hk3ResearchSettings.enabled()||p.experiment().isBlank()||Hk3ResearchExecutionContracts.ready(data,scope,Hk3ResearchExecutionContracts.get(p.experiment()));

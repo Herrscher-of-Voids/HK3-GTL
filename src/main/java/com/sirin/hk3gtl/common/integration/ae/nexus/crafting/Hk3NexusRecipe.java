@@ -28,6 +28,12 @@ final class Hk3NexusRecipe {
     final KeyCounter[] grouped;
     final Map<AEKey, BigInteger> inputs;
     final Map<AEKey, BigInteger> outputs;
+    private Hk3NexusDispatch dispatch;
+
+    Hk3NexusDispatch dispatch() {
+        if (dispatch == null) dispatch = new Hk3NexusDispatch(this);
+        return dispatch;
+    }
 
     Hk3NexusRecipe(IPatternDetails selected, Function<AEKey, BigInteger> stock) {
         this(selected, stock, Set.of());
@@ -103,15 +109,7 @@ final class Hk3NexusRecipe {
     }
 
     static KeyCounter[] copy(KeyCounter[] contents) {
-        return scaledInputs(contents, 1);
-    }
-
-    static KeyCounter[] scaledInputs(KeyCounter[] contents, long operations) {
-        return Arrays.stream(contents).map(counter -> {
-            KeyCounter copy = new KeyCounter();
-            for (var entry : counter) copy.add(entry.getKey(), Math.multiplyExact(entry.getLongValue(), operations));
-            return copy;
-        }).toArray(KeyCounter[]::new);
+        return Arrays.stream(contents).map(counter -> { var copy = new KeyCounter(); copy.addAll(counter); return copy; }).toArray(KeyCounter[]::new);
     }
 
     private static Map<AEKey, BigInteger> counts(KeyCounter[] contents) {

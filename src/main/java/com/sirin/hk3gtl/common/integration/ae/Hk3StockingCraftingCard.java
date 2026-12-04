@@ -116,6 +116,7 @@ public final class Hk3StockingCraftingCard extends MachineTrait {
     }
 
     private void tick() {
+        if (pending == null && machine.getOffsetTimer() % 60 != 0) return;
         var node = network.getMainNode();
         if (!node.isActive() || (machine instanceof IControllable control && !control.isWorkingEnabled())) {
             cancel();
@@ -141,7 +142,6 @@ public final class Hk3StockingCraftingCard extends MachineTrait {
             }
             return;
         }
-        if (machine.getOffsetTimer() % 60 != 0) return;
         var request = target(grid, null);
         if (request == null) return;
         var key = request.what();
@@ -161,8 +161,11 @@ public final class Hk3StockingCraftingCard extends MachineTrait {
     }
 
     private static boolean isRequesting(IGrid grid, AEKey key) {
-        return grid.getCraftingService().isRequesting(key)
-                || Hk3NexusCrafting.forGrid(grid).stream().anyMatch(nexus -> nexus.inFlight(key).signum() > 0);
+        if (grid.getCraftingService().isRequesting(key)) return true;
+        for (var nexus : Hk3NexusCrafting.forGrid(grid)) {
+            if (nexus.inFlight(key).signum() > 0) return true;
+        }
+        return false;
     }
 
     private GenericStack target(IGrid grid, AEKey requested) {
@@ -208,9 +211,13 @@ public final class Hk3StockingCraftingCard extends MachineTrait {
         for (var entry : grid.getStorageService().getCachedInventory())
             if (entry.getLongValue() > 0 && matches(entry.getKey(), item)) return null;
         if (requested != null) return new GenericStack(requested, batchSize(requested));
-        return grid.getCraftingService().getCraftables(key -> matches(key, item)).stream()
-                .filter(key -> !isRequesting(grid, key)).min(Comparator.comparing(AEKey::getId))
-                .map(key -> new GenericStack(key, batchSize(key))).orElse(null);
+        AEKey best = null;
+        for (var key : grid.getCraftingService().getCraftables(k -> matches(k, item))) {
+            if (!isRequesting(grid, key) && (best == null || key.getId().compareTo(best.getId()) < 0)) {
+                best = key;
+            }
+        }
+        return best == null ? null : new GenericStack(best, batchSize(best));
     }
 
     private boolean matches(AEKey key, boolean item) {

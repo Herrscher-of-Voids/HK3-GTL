@@ -1842,7 +1842,7 @@
           "count": 1
         }
       ],
-      "ticks": 920,
+      "ticks": 92,
       "energy_tier": 15,
       "stage_tier": 17,
       "energy_direction": "input",
@@ -2303,7 +2303,7 @@
           "count": 1
         }
       ],
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "stage_tier": 17,
       "energy_direction": "input",
@@ -2689,7 +2689,7 @@
           "count": 1
         }
       ],
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "stage_tier": 17,
       "energy_direction": "input",
@@ -2931,7 +2931,7 @@
           "count": 1
         }
       ],
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 16,
       "stage_tier": 17,
       "energy_direction": "input",
@@ -6180,7 +6180,7 @@
           "count": 1
         }
       ],
-      "ticks": 600,
+      "ticks": 60,
       "energy_tier": 14,
       "stage_tier": 15,
       "energy_direction": "input",
@@ -10623,7 +10623,7 @@
           "count": 1
         }
       ],
-      "ticks": 800,
+      "ticks": 80,
       "energy_tier": 14,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -12435,7 +12435,7 @@
           "count": 1
         }
       ],
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -12492,7 +12492,7 @@
           "count": 1
         }
       ],
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -12551,7 +12551,7 @@
           "count": 1
         }
       ],
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -12610,7 +12610,7 @@
           "count": 1
         }
       ],
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -12669,7 +12669,7 @@
           "count": 1
         }
       ],
-      "ticks": 1440,
+      "ticks": 144,
       "energy_tier": 15,
       "stage_tier": 16,
       "energy_direction": "input",
@@ -17545,7 +17545,7 @@
           "count": 1
         }
       ],
-      "ticks": 1600,
+      "ticks": 160,
       "energy_tier": 15,
       "stage_tier": 18,
       "energy_direction": "input",
@@ -17686,7 +17686,7 @@
           "count": 1
         }
       ],
-      "ticks": 1800,
+      "ticks": 180,
       "energy_tier": 16,
       "stage_tier": 18,
       "energy_direction": "input",
@@ -18238,7 +18238,7 @@
           "count": 1
         }
       ],
-      "ticks": 2000,
+      "ticks": 200,
       "energy_tier": 16,
       "stage_tier": 18,
       "energy_direction": "input",
@@ -18286,7 +18286,7 @@
           "count": 1
         }
       ],
-      "ticks": 2000,
+      "ticks": 200,
       "energy_tier": 16,
       "stage_tier": 18,
       "energy_direction": "input",
@@ -22464,7 +22464,7 @@
           "count": 1
         }
       ],
-      "ticks": 1800,
+      "ticks": 180,
       "energy_tier": 17,
       "stage_tier": 19,
       "energy_direction": "input",
@@ -22644,7 +22644,7 @@
           "count": 1
         }
       ],
-      "ticks": 2800,
+      "ticks": 280,
       "energy_tier": 18,
       "stage_tier": 19,
       "energy_direction": "input",
@@ -66236,7 +66236,7 @@
           "count": 1
         }
       ],
-      "ticks": 2600,
+      "ticks": 260,
       "energy_tier": 28,
       "stage_tier": 28,
       "energy_direction": "input",
@@ -66297,7 +66297,7 @@
           "count": 1
         }
       ],
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 24,
       "stage_tier": 24,
       "energy_direction": "input",
@@ -66308,7 +66308,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 8
     },
     {
       "id": "industrial_three_domain_difference",
@@ -66358,7 +66358,7 @@
           "count": 1
         }
       ],
-      "ticks": 3200,
+      "ticks": 320,
       "energy_tier": 29,
       "stage_tier": 29,
       "energy_direction": "input",
@@ -66369,7 +66369,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 10
     },
     {
       "id": "industrial_bounded_computation",
@@ -66423,7 +66423,7 @@
           "count": 1
         }
       ],
-      "ticks": 2400,
+      "ticks": 240,
       "energy_tier": 24,
       "stage_tier": 24,
       "energy_direction": "input",
@@ -66475,7 +66475,7 @@
           "count": 1
         }
       ],
-      "ticks": 2560,
+      "ticks": 256,
       "energy_tier": 27,
       "stage_tier": 27,
       "energy_direction": "input",
@@ -66537,7 +66537,7 @@
           "count": 1
         }
       ],
-      "ticks": 2800,
+      "ticks": 280,
       "energy_tier": 27,
       "stage_tier": 27,
       "energy_direction": "input",
@@ -66548,7 +66548,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 9
     },
     {
       "id": "industrial_contradiction_sample_retest",
@@ -66599,7 +66599,7 @@
           "count": 1
         }
       ],
-      "ticks": 2800,
+      "ticks": 280,
       "energy_tier": 27,
       "stage_tier": 27,
       "energy_direction": "input",
@@ -66610,7 +66610,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 11
     },
     {
       "id": "industrial_contradiction_review",
@@ -66651,7 +66651,7 @@
           "count": 1
         }
       ],
-      "ticks": 3040,
+      "ticks": 304,
       "energy_tier": 29,
       "stage_tier": 29,
       "energy_direction": "input",
@@ -66703,7 +66703,7 @@
           "count": 1
         }
       ],
-      "ticks": 2560,
+      "ticks": 256,
       "energy_tier": 27,
       "stage_tier": 27,
       "energy_direction": "input",

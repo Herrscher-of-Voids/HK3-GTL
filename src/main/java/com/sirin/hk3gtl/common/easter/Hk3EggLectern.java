@@ -23,7 +23,7 @@ public final class Hk3EggLectern {
             PLACEMENTS.add(new Placement(e,p,e.getPos().immutable(),e.getItemStack().copy()));
     }
     @SubscribeEvent public static void placements(TickEvent.ServerTickEvent e){
-        if(e.phase!=TickEvent.Phase.END)return;
+        if(e.phase!=TickEvent.Phase.END||PLACEMENTS.isEmpty())return;
         var it=PLACEMENTS.iterator();
         while(it.hasNext()){
             var placed=it.next();var p=placed.player();if(p.server!=e.getServer())continue;it.remove();
@@ -35,7 +35,7 @@ public final class Hk3EggLectern {
     }
     @SubscribeEvent public static void tick(TickEvent.PlayerTickEvent e){
         if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;
-        if(!(p.containerMenu instanceof LecternMenu menu)||!menu.stillValid(p)||!menu.getBook().is(Items.WRITTEN_BOOK)){VIEWS.remove(p.getUUID());return;}
+        if(!(p.containerMenu instanceof LecternMenu menu)||!menu.stillValid(p)||!menu.getBook().is(Items.WRITTEN_BOOK)){if(!VIEWS.isEmpty())VIEWS.remove(p.getUUID());return;}
         var book=menu.getBook();var tag=book.getTag();if(tag==null)return;int pages=tag.getList("pages",8).size();if(pages<1||pages>100)return;
         String hash=Hk3EggNotes.digest(tag.toString());var view=VIEWS.computeIfAbsent(p.getUUID(),key->new View());long now=p.server.overworld().getGameTime();
         if(view.menu!=menu||!hash.equals(view.book)||view.last!=now-1){view.menu=menu;view.book=hash;view.read.clear();view.ticks=0;view.page=-1;}

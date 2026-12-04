@@ -30,6 +30,7 @@ import java.util.Set;
 /** 分批读取真实区块；原匹配器及形成回调共用同一份只读证据。 */
 public final class Hk3PatternLoading implements AutoCloseable {
     private static final ThreadLocal<Hk3PatternLoading> CURRENT=new ThreadLocal<>();
+    private static volatile Hk3PatternLoading ACTIVE;
     static final Pending PENDING=new Pending();
     static final class Pending extends RuntimeException {
         private Pending(){super(null,null,false,false);}
@@ -65,9 +66,11 @@ public final class Hk3PatternLoading implements AutoCloseable {
     }
 
     public static Hk3PatternLoading current(Level level){
+        if(ACTIVE==null)return null;
         var loading=CURRENT.get();return loading!=null&&loading.level==level&&!loading.rollingBack?loading:null;
     }
     static Hk3NativeWonderCheck currentNative(){
+        if(ACTIVE==null)return null;
         var loading=CURRENT.get();return loading!=null&&!loading.forming&&!loading.rollingBack?loading.nativeCheck:null;
     }
     boolean running(){return CURRENT.get()==this;}
@@ -168,7 +171,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
     }
     void changed(BlockPos pos,BlockState state){
         if(nativeCheck!=null){nativeCheck.changed(pos);return;}
-        if(largeCheck!=null){if(largeCheck.changed(pos))revision++;return;}
+        if(largeCheck!=null){if(largeCheck.changed(pos,state))revision++;return;}
         long key=ChunkPos.asLong(pos.getX()>>4,pos.getZ()>>4);
         var data=snapshots.get(key);
         if(data==null){if(running()&&liveReadChunks.contains(key))revision++;return;}
@@ -185,7 +188,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
         if(!controller.getPatternLock().tryLock())return 0;
         long before=revision;
         if(!streaming()){retainedPositions.clear();cleanroomReceivers.clear();liveReadChunks.clear();}
-        CURRENT.set(this);
+        ACTIVE=this;CURRENT.set(this);
         try{
             if(!controller.checkPattern())return -1;
             if(revision!=before)return 0;
@@ -201,7 +204,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
         }catch(Pending pending){
             if(controller.isFormed())rollbackFormation();
             return 0;
-        }finally{forming=false;rollingBack=false;cachedChunk=null;CURRENT.remove();controller.getPatternLock().unlock();}
+        }finally{forming=false;rollingBack=false;cachedChunk=null;CURRENT.remove();ACTIVE=null;controller.getPatternLock().unlock();}
     }
     private void rollbackFormation(){
         rollingBack=true;

@@ -6,6 +6,7 @@ import net.minecraft.world.entity.player.Player;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 玩家叙事节点解锁日志（读写玩家 {@code persistentData}）。
@@ -29,8 +30,13 @@ public final class Hk3NarrativeLog {
 
     /** 解锁标记的键前缀。一旦上线绝对不可更改 */
     public static final String TAG_PREFIX = "hk3gtl_nar_";
+    private static final ConcurrentHashMap<String, String> TAG_KEYS = new ConcurrentHashMap<>();
 
     private Hk3NarrativeLog() {}
+
+    private static String tagKey(String nodeId) {
+        return TAG_KEYS.computeIfAbsent(nodeId, id -> TAG_PREFIX + id);
+    }
 
     /** 判断指定玩家是否已解锁某节点 */
     public static boolean isUnlocked(Player player, String nodeId) {
@@ -43,11 +49,13 @@ public final class Hk3NarrativeLog {
     }
 
     public static boolean isUnlocked(CompoundTag data,String nodeId) {
-        return Hk3NarrativeNodes.byId(nodeId)!=null&&data.getBoolean(TAG_PREFIX+nodeId);
+        return Hk3NarrativeNodes.byId(nodeId)!=null&&data.getBoolean(tagKey(nodeId));
     }
     public static boolean unlock(CompoundTag data,String nodeId) {
-        if(Hk3NarrativeNodes.byId(nodeId)==null||isUnlocked(data,nodeId))return false;
-        data.putBoolean(TAG_PREFIX+nodeId,true);return true;
+        if(Hk3NarrativeNodes.byId(nodeId)==null)return false;
+        String key=tagKey(nodeId);
+        if(data.getBoolean(key))return false;
+        data.putBoolean(key,true);return true;
     }
 
     /** 返回玩家当前已解锁的所有节点 ID 集合（LinkedHashSet 保证插入顺序） */

@@ -11,24 +11,27 @@ import com.gregtechceu.gtceu.api.pattern.util.RelativeDirection;
 import com.lowdragmc.lowdraglib.utils.BlockInfo;
 import com.sirin.hk3gtl.common.multiblock.loading.Hk3PatternLoading;
 import com.sirin.hk3gtl.mixin.gtceu.Hk3MultiblockStateAccess;
-import it.unimi.dsi.fastutil.longs.AbstractLongSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import java.lang.ref.SoftReference;
 import java.util.*;
 
 public final class Hk3LargeStructurePattern extends BlockPattern {
     public static final String BOUNDS_KEY = "hk3gtlLargeBounds";
+    private static final String COPPER_CELLS_KEY = "hk3gtlCopperCells";
     private final MultiblockMachineDefinition definition;
     private final String architectureId;
     private final int[] size, controller;
-    private final long[] cells;
+    private final int cellCount;
+    private volatile SoftReference<long[]> cellsRef;
     private final BlockState[][] states, activeStates;
     private final TraceabilityPredicate control, universal;
     private final Set<SimplePredicate> limits = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -50,6 +53,13 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
 
     public Hk3LargeStructurePattern(MultiblockMachineDefinition definition, Hk3PackedArchitectureReader.PatternData data,
                                    TraceabilityPredicate universal) {
+        this(definition, new Hk3PackedArchitectureReader.PatternHeader(
+                data.key(), data.size(), data.controller(), data.cells().length, data.palette()), universal);
+        this.cellsRef = new SoftReference<>(data.cells());
+    }
+
+    public Hk3LargeStructurePattern(MultiblockMachineDefinition definition, Hk3PackedArchitectureReader.PatternHeader data,
+                                   TraceabilityPredicate universal) {
         super(new TraceabilityPredicate[][][]{{{Predicates.controller(Predicates.blocks(definition.getBlock()))}}},
                 new RelativeDirection[]{RelativeDirection.RIGHT, RelativeDirection.UP, RelativeDirection.BACK},
                 new int[][]{{1, 1}}, new int[]{0, 0, 0, 0, 0});
@@ -59,7 +69,7 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         size = data.size(); controller = data.controller();
         Math.multiplyExact(Math.multiplyExact(size[0], size[1]), size[2]);
         control = Predicates.controller(Predicates.blocks(definition.getBlock()));
-        cells = data.cells();
+        cellCount = data.cellCount();
         states = new BlockState[4][data.palette().length];
         activeStates = new BlockState[4][data.palette().length];
         for (int i = 0; i < data.palette().length; i++) {
@@ -74,6 +84,20 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         limits.addAll(universal.limited);
     }
 
+    private long[] cells() {
+        var ref = cellsRef;
+        long[] cached = ref != null ? ref.get() : null;
+        if (cached != null) return cached;
+        synchronized (this) {
+            ref = cellsRef;
+            cached = ref != null ? ref.get() : null;
+            if (cached != null) return cached;
+            long[] loaded = Hk3PackedArchitectureReader.readPattern(architectureId).cells();
+            cellsRef = new SoftReference<>(loaded);
+            return loaded;
+        }
+    }
+
     @Override public BlockInfo[][][] getPreview(int[] repetitions) {
         return Hk3LargeArchitectureShapes.create(definition, architectureId).getBlocks();
     }
@@ -86,12 +110,21 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
 
     public Check newCheck(Hk3PatternLoading loading) { return new Check(loading); }
 
+    public static boolean acceptsCopperChange(MultiblockState world, BlockPos pos, BlockState state) {
+        return matchesCopperCell(world.getMatchContext().get(COPPER_CELLS_KEY), pos, state);
+    }
+
+    private static boolean matchesCopperCell(LongOpenHashSet cells, BlockPos pos, BlockState state) {
+        return cells != null && Hk3StructureBlocks.isFullCopper(state) && cells.contains(pos.asLong());
+    }
+
     public final class Check {
         private final Hk3PatternLoading loading;
         private MultiblockState world;
         private BlockPos center;
         private Bounds bounds;
-        private ActivePositions active;
+        private LongOpenHashSet active, copper;
+        private long[] activeCells;
         private int turn, cursor = -1;
         private long sourceChunk = -1;
         private long[] chunks;
@@ -102,9 +135,9 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         public void deadline(long value) { deadline = value; }
         public boolean dirty() { return dirty; }
         public void missingChunk() { dirty = true; }
-        public boolean changed(BlockPos pos) {
-            if (!started) return false;
-            int index = active.index(pos);
+        public boolean changed(BlockPos pos, BlockState state) {
+            if (!started || matchesCopperCell(copper, pos, state)) return false;
+            int index = cellIndex(activeCells != null ? activeCells : cells(), center, turn, pos);
             if (center.equals(pos) || index >= 0 && index < cursor) dirty = true;
             return dirty;
         }
@@ -123,14 +156,15 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
                 if (loading == null) for (var chunk : bounds.chunkRepresentatives())
                     if (!world.world.isLoaded(chunk)) { world.setError(MultiblockState.UNLOAD_ERROR); return false; }
                 for (var limit : limits) world.getGlobalCount().put(limit, 0);
-                active = new ActivePositions(center, turn);
+                active = new LongOpenHashSet(0);
                 world.getMatchContext().set("vaBlocks", active);
                 started = true;
             }
             if (cursor < 0) {
-                if (!matchPart(world, access, center, control, savePredicate)) return false;
+                if (!matchPart(world, access, center, control, savePredicate)) { activeCells = null; return false; }
                 cursor = 0;
             }
+            long[] cells = activeCells != null ? activeCells : (activeCells = cells());
             long controlAt = positionKey(controller[0], controller[1], controller[2]);
             var pos = new BlockPos.MutableBlockPos();
             while (cursor < cells.length) {
@@ -155,75 +189,48 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
                 }
                 BlockState actual = world.world.getBlockState(pos);
                 if (Hk3InterfacePredicates.isInterface(actual)) {
-                    if (!matchPart(world, access, pos.immutable(), universal, savePredicate)) return false;
+                    if (!matchPart(world, access, pos.immutable(), universal, savePredicate)) { activeCells = null; return false; }
                 } else {
-                    if (actual != states[turn][state] && actual != activeStates[turn][state]) {
-                        access.hk3gtl$update(pos.immutable(), Predicates.states(states[turn][state]));
+                    BlockState expected = states[turn][state];
+                    if (actual != activeStates[turn][state] && !Hk3StructureBlocks.matches(actual, expected)) {
+                        access.hk3gtl$update(pos.immutable(), Predicates.states(expected));
+                        activeCells = null;
                         return fail(world, "批准巨构建材或状态不符");
                     }
-                    if (actual.getBlock() instanceof ActiveBlock) active.addIndex(cursor);
+                    if (expected.is(Blocks.COPPER_BLOCK)) {
+                        if (copper == null) copper = new LongOpenHashSet();
+                        copper.add(pos.asLong());
+                    }
+                    if (actual.getBlock() instanceof ActiveBlock) active.add(pos.asLong());
                 }
                 cursor++;
             }
+            activeCells = null;
             for (var limit : limits) {
                 int count = world.getGlobalCount().getOrDefault(limit, 0);
                 if (count < limit.minCount) return fail(world, "缺少整机所需的真实工作仓");
                 if (limit.maxCount >= 0 && count > limit.maxCount) return fail(world, "接口仓数量超过整机上限");
             }
             world.getMatchContext().set(BOUNDS_KEY, bounds);
+            if (copper != null) world.getMatchContext().set(COPPER_CELLS_KEY, copper);
             for (var chunk : bounds.chunkRepresentatives()) world.addPosCache(chunk);
             world.setError(null); world.setNeededFlip(false);
             return true;
         }
         public void close(boolean formed) {
+            activeCells = null;
             if (started && !formed) ((Hk3MultiblockStateAccess) (Object) world).hk3gtl$clean();
         }
     }
 
-    private final class ActivePositions extends AbstractLongSet {
-        private final BlockPos center;
-        private final int turn;
-        private final BitSet selected = new BitSet();
-        private int count;
-        private ActivePositions(BlockPos center, int turn) { this.center = center; this.turn = turn; }
-        private int index(BlockPos pos) {
-            int rx = pos.getX() - center.getX(), rz = pos.getZ() - center.getZ();
-            int x = (switch (turn) { case 1 -> rz; case 2 -> -rx; case 3 -> -rz; default -> rx; }) + controller[0];
-            int y = pos.getY() - center.getY() + controller[1];
-            int z = (switch (turn) { case 1 -> -rx; case 2 -> -rz; case 3 -> rx; default -> rz; }) + controller[2];
-            if (x < 0 || x >= size[0] || y < 0 || y >= size[1] || z < 0 || z >= size[2]) return -1;
-            return cellIndex(positionKey(x, y, z));
-        }
-        private boolean addIndex(int index) {
-            if (selected.get(index)) return false;
-            selected.set(index); count++; return true;
-        }
-        @Override public boolean add(long pos) { return addIndex(index(BlockPos.of(pos))); }
-        @Override public boolean contains(long pos) { int index = index(BlockPos.of(pos)); return index >= 0 && selected.get(index); }
-        @Override public int size() { return count; }
-        @Override public void clear() { selected.clear(); count = 0; }
-        @Override public LongIterator iterator() {
-            return new LongIterator() {
-                int next = selected.nextSetBit(0);
-                final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-                @Override public boolean hasNext() { return next >= 0; }
-                @Override public long nextLong() {
-                    long at = cells[next] >>> 16;
-                    next = selected.nextSetBit(next + 1);
-                    setPosition(pos, center, cellX(at) - controller[0], cellY(at) - controller[1], cellZ(at) - controller[2], turn);
-                    return pos.asLong();
-                }
-            };
-        }
-    }
-
     /** 除雪只枚举批准实体的暴露顶面，不扫描整个空气包围盒。 */
-    public int snowSurfaceCandidates() { return cells.length; }
+    public int snowSurfaceCandidates() { return cellCount; }
 
     /** 远景只借用常驻实体坐标，状态必须在服务器已加载区块中重新实读。 */
-    public int farViewCellCount() { return cells.length; }
+    public int farViewCellCount() { return cellCount; }
 
     public void farViewCellPosition(int index, BlockPos center, Direction front, BlockPos.MutableBlockPos out) {
+        long[] cells = cells();
         Objects.checkIndex(index, cells.length);
         long at = cells[index] >>> 16;
         int turn = switch (front) { case NORTH -> 0; case EAST -> 1; case SOUTH -> 2; case WEST -> 3;
@@ -234,9 +241,10 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
     public record SnowSurface(BlockPos support, BlockState expected, BlockState active) {}
 
     public SnowSurface snowSurface(int index, BlockPos center, Direction front) {
+        long[] cells = cells();
         long at = cells[index] >>> 16;
         int state = (int) (cells[index] & 65535), x = cellX(at), y = cellY(at), z = cellZ(at);
-        if (y < size[1] - 1 && cellIndex(positionKey(x, y + 1, z)) >= 0) return null;
+        if (y < size[1] - 1 && cellIndex(cells, positionKey(x, y + 1, z)) >= 0) return null;
         if (at == positionKey(controller[0], controller[1], controller[2])) return null;
         int turn = switch (front) { case NORTH -> 0; case EAST -> 1; case SOUTH -> 2; case WEST -> 3;
             default -> throw new IllegalArgumentException("除雪只支持水平控制器"); };
@@ -249,7 +257,7 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         if (x < 0 || x >= size[0] || y < 0 || y >= size[1] || z < 0 || z >= size[2]) return null;
         long at = positionKey(x, y, z);
         if (at == positionKey(controller[0], controller[1], controller[2])) return null;
-        return cellIndex(at) >= 0 ? universal : null;
+        return cellIndex(cells(), at) >= 0 ? universal : null;
     }
 
     private static boolean matchPart(MultiblockState world, Hk3MultiblockStateAccess access, BlockPos pos,
@@ -276,7 +284,15 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
     private int cellX(long at) { return (int) ((at >>> 8) / size[1] / ((size[2] + 15) >> 4)) * 16 + ((int) at & 15); }
     private int cellY(long at) { return (int) ((at >>> 8) % size[1]); }
     private int cellZ(long at) { return (int) ((at >>> 8) / size[1] % ((size[2] + 15) >> 4)) * 16 + ((int) (at >>> 4) & 15); }
-    private int cellIndex(long at) {
+    private int cellIndex(long[] cells, BlockPos center, int turn, BlockPos pos) {
+        int rx = pos.getX() - center.getX(), rz = pos.getZ() - center.getZ();
+        int x = (switch (turn) { case 1 -> rz; case 2 -> -rx; case 3 -> -rz; default -> rx; }) + controller[0];
+        int y = pos.getY() - center.getY() + controller[1];
+        int z = (switch (turn) { case 1 -> -rx; case 2 -> -rz; case 3 -> rx; default -> rz; }) + controller[2];
+        if (x < 0 || x >= size[0] || y < 0 || y >= size[1] || z < 0 || z >= size[2]) return -1;
+        return cellIndex(cells, positionKey(x, y, z));
+    }
+    private static int cellIndex(long[] cells, long at) {
         int index = Arrays.binarySearch(cells, at << 16);
         if (index < 0) index = -index - 1;
         return index < cells.length && cells[index] >>> 16 == at ? index : -1;

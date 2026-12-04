@@ -2,30 +2,16 @@ package com.sirin.hk3gtl.common.integration.ae.nexus.crafting;
 
 import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.api.networking.crafting.ICraftingRequester;
-import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.crafting.CraftingLink;
 import appeng.crafting.execution.CraftingCpuHelper;
-import appeng.crafting.pattern.AEProcessingPattern;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner;
-import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactScaledPattern;
-import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilityOrderService;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilitySupport;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.Level;
-import org.gtlcore.gtlcore.common.item.VirtualIngredientBehavior;
-import org.gtlcore.gtlcore.common.machine.multiblock.part.ae.MEPatternBufferPartMachineBase;
-import org.gtlcore.gtlcore.integration.ae2.AEUtils;
-import org.gtlcore.gtlcore.integration.ae2.crafting.CraftingPatternAutoExpand;
-import org.gtlcore.gtlcore.integration.ae2.crafting.IPatternProviderAutoExpand;
-import org.gtlcore.gtlcore.integration.ae2.graph.GraphDispatchContext;
-import org.gtlcore.gtlcore.integration.ae2.graph.GraphDispatchPreflight;
 
 import java.math.BigInteger;
 import java.util.ArrayDeque;
@@ -271,101 +257,81 @@ final class Hk3NexusJob {
     }
 
     private BigInteger dispatch(Hk3NexusRecipe part, BigInteger limit, long deadline) {
-        var effective = flexible ? new Hk3NexusRecipe(part.pattern,
-                key -> held.getOrDefault(key, BigInteger.ZERO)) : part;
-        dispatchNote = "";
-        boolean recirculating = effective.inputs.keySet().stream().anyMatch(effective.outputs::containsKey);
-        boolean externalBatch = effective.pattern instanceof AEProcessingPattern
-                && effective.pattern.supportsPushInputsToExternalInventory()
-                && effective.inputs.keySet().stream().noneMatch(key -> AEUtils.isIntegratedCircuit(key)
-                        || key instanceof AEItemKey item && VirtualIngredientBehavior.isMarked(item.getReadOnlyStack()));
-        if (recirculating) dispatchNote = "样板有同键回流，逐批保留周转物资";
-        BigInteger ready = recirculating ? BigInteger.ONE : limit;
-        BigInteger perPush = BigInteger.valueOf(Long.MAX_VALUE);
+        var effective = flexible ? new Hk3NexusRecipe(part.pattern, key -> held.getOrDefault(key, BigInteger.ZERO)) : part;
+        var dispatch = effective.dispatch();
+        dispatchNote = dispatch.feedback ? "样板有同键回流，逐批保留周转物资" : "";
+        var remainingWork = dispatch.feedback ? BigInteger.ONE : limit;
+        var ready = remainingWork;
         for (var entry : effective.inputs.entrySet()) {
-            BigInteger available = held.getOrDefault(entry.getKey(), BigInteger.ZERO);
-            if (available.compareTo(entry.getValue()) < 0) {
-                missing.put(entry.getKey(), entry.getValue().subtract(available));
+            var key = entry.getKey();
+            var amount = entry.getValue();
+            var stock = held.getOrDefault(key, BigInteger.ZERO);
+            boolean setup = dispatch.hasSetup && Hk3NexusDispatch.setup(key);
+            if (setup && stock.compareTo(amount) < 0 && !waiting.containsKey(key)) {
+                // 机器可接批量可能在规划后缩小，只补本次投料所需的配置件。
+                var more = host.extract(key, amount.subtract(stock), deadline);
+                if (more.signum() > 0) { Hk3NexusLedger.add(held, key, more); stock = stock.add(more); host.changed(); }
+            }
+            if (stock.compareTo(amount) < 0) {
+                missing.put(key, amount.subtract(stock));
                 return BigInteger.ZERO;
             }
-            ready = ready.min(available.divide(entry.getValue()));
-            perPush = perPush.min(BigInteger.valueOf(Long.MAX_VALUE).divide(entry.getValue()));
+            if (!setup) ready = ready.min(stock.divide(amount));
         }
         if (materialList && effective.outputs.size() == 1 && effective.outputs.containsKey(target)) {
             decrement(part, ready);
             host.changed();
             return ready;
         }
-        for (BigInteger amount : effective.outputs.values())
-            perPush = perPush.min(BigInteger.valueOf(Long.MAX_VALUE).divide(amount));
-        BigInteger dispatched = BigInteger.ZERO;
-        Map<AEKey, Long> inputs = new LinkedHashMap<>();
-        if (!recirculating) effective.inputs.forEach((key, amount) -> inputs.put(key, amount.longValueExact()));
         var turn = host.providers(part.pattern);
-        for (int remaining = turn.providers.size(); remaining > 0 && dispatched.compareTo(ready) < 0
+        var offers = new ArrayList<Hk3NexusDispatch.Offer>();
+        long bestBatch = 0;
+        var count = BigInteger.ZERO;
+        for (int remaining = turn.providers.size(); remaining > 0 && count.compareTo(ready) < 0
                 && System.nanoTime() < deadline; remaining--) {
             var provider = turn.next();
             if (provider == host || provider.isBusy()) continue;
-            if (Hk3ProbabilitySupport.AVAILABLE && !Collections.disjoint(effective.outputs.keySet(),
-                    Hk3ProbabilityOrderService.rolledOutputs(provider, part.pattern))) continue;
-            long operations = 1;
-            boolean patternBuffer = provider instanceof MEPatternBufferPartMachineBase;
-            if (!recirculating && (patternBuffer || externalBatch)) {
-                BigInteger divisor = BigInteger.valueOf(remaining);
-                BigInteger share = ready.subtract(dispatched).add(divisor).subtract(BigInteger.ONE).divide(divisor);
-                operations = push(provider, effective, inputs, share.min(perPush).longValueExact(), patternBuffer);
-            } else if (!provider.pushPattern(effective.pattern, Hk3NexusRecipe.copy(effective.grouped))) continue;
-            if (operations == 0) continue;
-            BigInteger count = BigInteger.valueOf(operations);
-            effective.inputs.forEach((key, amount) -> Hk3NexusLedger.add(held, key, amount.multiply(count).negate()));
-            effective.outputs.forEach((key, amount) -> {
-                if (materialList && key.equals(target)) return;
-                boolean first = !waiting.containsKey(key);
-                Hk3NexusLedger.add(waiting, key, amount.multiply(count));
-                if (first) host.indexOutput(key, this);
-            });
-            dispatched = dispatched.add(count);
+            if (!dispatch.acceptsOutputs(provider)) continue;
+            var share = dispatch.hasSetup ? remainingWork : ready.subtract(count);
+            if (!dispatch.hasSetup && remaining > 1)
+                share = share.subtract(BigInteger.ONE).divide(BigInteger.valueOf(remaining)).add(BigInteger.ONE);
+            var offer = dispatch.offer(provider, Math.min(dispatch.wireLimit, Hk3NexusLedger.project(share)));
+            if (offer.operations() <= 0) continue;
+            if (dispatch.hasSetup) {
+                long stocked = dispatch.stocked(offer, held);
+                if (offer.expanded()) bestBatch = Math.max(bestBatch, offer.operations());
+                if (stocked > 0) offers.add(offer.sized(stocked));
+            } else if (dispatch.push(offer, offer.operations(), held)) {
+                count = count.add(BigInteger.valueOf(offer.operations()));
+            } else if (offer.operations() > 1) offers.add(offer);
         }
-        if (dispatched.signum() > 0) {
-            decrement(part, dispatched);
-            host.changed();
+        if (dispatch.hasSetup) {
+            // 同一台能接整批时，不把最后一个配置件浪费在只能接单份的机器上。
+            offers.sort(java.util.Comparator.comparingLong(Hk3NexusDispatch.Offer::operations)
+                    .thenComparing(Hk3NexusDispatch.Offer::bufferTemplates).reversed());
+            for (var offer : offers) if (dispatch.canSplit(offer, offer.operations(), bestBatch, remainingWork, held)
+                    && dispatch.push(offer, offer.operations(), held)) {
+                count = BigInteger.valueOf(offer.operations());
+                break;
+            }
         }
-        return dispatched;
-    }
-
-    private long push(ICraftingProvider provider, Hk3NexusRecipe recipe, Map<AEKey, Long> inputs, long limit,
-            boolean patternBuffer) {
-        var pattern = recipe.pattern;
-        boolean nativeBatch = limit > 1 && (patternBuffer || CraftingPatternAutoExpand.canAutoExpand(true, provider));
-        long operations = limit;
-        if (provider instanceof GraphDispatchPreflight preflight) {
-            if (!preflight.gtlcore$canProduceGraphPattern(pattern)) return 0;
-            operations = Math.min(operations, preflight.gtlcore$graphCapacity(pattern, inputs, operations));
+        if (count.signum() == 0) for (var offer : offers) if (offer.operations() > 1
+                && (!dispatch.hasSetup || dispatch.canSplit(offer, 1, bestBatch, remainingWork, held)) && dispatch.push(offer, 1, held)) {
+            dispatchNote = "供应器只接受单份投料";
+            count = BigInteger.ONE;
+            break;
         }
-        if (operations <= 0) return 0;
-        if (operations > 1 && nativeBatch && provider instanceof IPatternProviderAutoExpand expand) {
-            long cap = operations;
-            operations = GraphDispatchContext.call(inputs, cap, () -> expand.gtlcore$getMaxPatternOperations(recipe.pattern, cap));
-            if (operations <= 0) return 0;
-            operations = Math.min(cap, operations);
-        }
-        if (!(nativeBatch && (provider instanceof IPatternProviderAutoExpand || provider instanceof GraphDispatchPreflight))) {
-            var scaled = Hk3ExactScaledPattern.forDispatch(pattern, operations);
-            operations = Hk3ExactScaledPattern.operations(scaled);
-            pattern = Hk3ExactScaledPattern.providerPattern(scaled);
-        }
-        if (pushBatch(provider, recipe, inputs, pattern, operations)) return operations;
-        if (operations == 1 || !pushBatch(provider, recipe, inputs, recipe.pattern, 1)) return 0;
-        dispatchNote = "供给器拒绝批量，已改为单次派单";
-        return 1;
-    }
-
-    private static boolean pushBatch(ICraftingProvider provider, Hk3NexusRecipe recipe, Map<AEKey, Long> inputs,
-            IPatternDetails pattern, long operations) {
-        var grouped = Hk3NexusRecipe.scaledInputs(recipe.grouped, operations);
-        return provider instanceof GraphDispatchPreflight
-                ? GraphDispatchContext.call(inputs, operations, () -> provider.pushPattern(pattern, grouped))
-                : provider.pushPattern(pattern, grouped);
+        if (count.signum() == 0) return BigInteger.ZERO;
+        var sent = count;
+        effective.outputs.forEach((key, amount) -> {
+            if (materialList && key.equals(target)) return;
+            boolean first = !waiting.containsKey(key);
+            Hk3NexusLedger.add(waiting, key, amount.multiply(sent));
+            if (first) host.indexOutput(key, this);
+        });
+        decrement(part, count);
+        host.changed();
+        return count;
     }
 
     private void decrement(Hk3NexusRecipe part, BigInteger count) {
@@ -415,7 +381,24 @@ final class Hk3NexusJob {
         host.changed();
     }
 
-    boolean active() { return !state.equals("DONE") && !state.equals("CANCELED") && !state.equals("PROBABILITY_STOPPED"); }
+    private static boolean terminal(String state) { return state.equals("DONE") || state.equals("CANCELED"); }
+
+    boolean active() { return !terminal(state) && !state.equals("PROBABILITY_STOPPED"); }
+
+    boolean settledHistory() {
+        return terminal(state) && held.isEmpty() && waiting.isEmpty() && reservation.isEmpty()
+                && batchToken == null && probability == null && !probabilityReceipt
+                && (link.isStandalone() || link.isDone() || link.isCanceled());
+    }
+
+    static boolean settledHistory(CompoundTag order) {
+        if (!terminal(order.getString("state")) || order.contains("batchToken") || order.contains("probability")
+                || order.getBoolean("probabilityReceipt")) return false;
+        var link = order.getCompound("link");
+        return (link.getBoolean("standalone") || link.getBoolean("done") || link.getBoolean("canceled"))
+                && order.getList("held", Tag.TAG_COMPOUND).isEmpty() && order.getList("waiting", Tag.TAG_COMPOUND).isEmpty()
+                && order.getList("reservation", Tag.TAG_COMPOUND).isEmpty();
+    }
 
     CompoundTag write() {
         CompoundTag tag = new CompoundTag();
@@ -491,7 +474,7 @@ final class Hk3NexusJob {
         job.rounds = new BigInteger(tag.getByteArray("rounds"));
         job.processingPhase = tag.getBoolean("processingPhase");
         job.probabilityReceipt = tag.getBoolean("probabilityReceipt");
-        if ((job.probability != null || job.probabilityReceipt) && com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilitySupport.AVAILABLE)
+        if ((job.probability != null || job.probabilityReceipt) && Hk3ProbabilitySupport.AVAILABLE)
             Hk3NexusProbabilityRun.restore(job);
         return job;
     }

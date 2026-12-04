@@ -18,13 +18,15 @@ public abstract class Hk3FluidTickUndoMixin {
             "Lcom/lowdragmc/lowdraglib/misc/FluidStorage;drain(Lcom/lowdragmc/lowdraglib/side/fluid/FluidStack;Z)Lcom/lowdragmc/lowdraglib/side/fluid/FluidStack;"), require = 1)
     private static FluidStack hk3gtl$drain(FluidStorage storage, FluidStack stack, boolean simulate,
             IO io, GTRecipe recipe, List<FluidIngredient> left, boolean simulation, IO handlerIO, FluidStorage[] original) {
-        return Hk3MaterialTick.fluid(recipe, storage, simulate || simulation, () -> storage.drain(stack, simulate));
+        if (simulate || simulation || !Hk3MaterialTick.isActive()) return storage.drain(stack, simulate);
+        return Hk3MaterialTick.fluid(recipe, storage, false, () -> storage.drain(stack, simulate));
     }
 
     @Redirect(method = "handleIngredient", at = @At(value = "INVOKE", target =
             "Lcom/lowdragmc/lowdraglib/misc/FluidStorage;fill(Lcom/lowdragmc/lowdraglib/side/fluid/FluidStack;Z)J"), require = 1)
     private static long hk3gtl$fill(FluidStorage storage, FluidStack stack, boolean simulate,
             IO io, GTRecipe recipe, List<FluidIngredient> left, boolean simulation, IO handlerIO, FluidStorage[] original) {
-        return Hk3MaterialTick.fluid(recipe, storage, simulate || simulation, () -> storage.fill(stack, simulate));
+        if (simulate || simulation || !Hk3MaterialTick.isActive()) return storage.fill(stack, simulate);
+        return Hk3MaterialTick.fluid(recipe, storage, false, () -> storage.fill(stack, simulate));
     }
 }

@@ -45,6 +45,18 @@ public final class Hk3EggFacilityScenes {
     private static final Map<String,Hk3WonderPatternSource.Header> HEADERS=new ConcurrentHashMap<>();
     private static final Map<UUID,Site> WALKING=new ConcurrentHashMap<>();
     private static final Map<UUID,Site> RETURNS=new ConcurrentHashMap<>();
+    private static final class WalkTracker {
+        double x, y, z, distance;
+        long tick = Long.MIN_VALUE;
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim;
+    }
+    private static final class ReturnTracker {
+        String site = "";
+        long tick = Long.MIN_VALUE;
+        int stay;
+    }
+    private static final Map<UUID, WalkTracker> WALK_STATE = new ConcurrentHashMap<>();
+    private static final Map<UUID, ReturnTracker> RETURN_STATE = new ConcurrentHashMap<>();
     private Hk3EggFacilityScenes(){}
 
     private static Site site(MultiblockControllerMachine machine){
@@ -125,34 +137,42 @@ public final class Hk3EggFacilityScenes {
         }
         var returning=RETURNS.get(p.getUUID());
         if(returning!=null&&returning.valid(p)&&returning.outside(p.blockPosition(),4)){
-            boolean same=s.getLong("consensusReturnTick")==now-1&&returning.key().equals(s.getString("consensusReturnSite"));
-            int stay=same?s.getInt("consensusReturnTicks")+1:1;
-            s.putString("consensusReturnSite",returning.key());s.putLong("consensusReturnTick",now);s.putInt("consensusReturnTicks",stay);
-            if(stay>=100){
+            var rt=RETURN_STATE.computeIfAbsent(p.getUUID(),k->new ReturnTracker());
+            String rKey=returning.key();
+            rt.stay=(rt.tick==now-1&&rKey.equals(rt.site))?rt.stay+1:1;
+            rt.site=rKey;rt.tick=now;
+            if(rt.stay>=100){
                 Hk3EggRuntime.observe(p,"graduated_consensus_return",Map.of("new_login","true","stay_ticks","100"));
                 RETURNS.remove(p.getUUID());
+                RETURN_STATE.remove(p.getUUID());
             }
-        }else{s.remove("consensusReturnTick");s.remove("consensusReturnTicks");}
+        }else if(!RETURN_STATE.isEmpty())RETURN_STATE.remove(p.getUUID());
         if(!walkingNeeded)return;
-        var previous=new Vec3(s.getDouble("facilityWalkX"),s.getDouble("facilityWalkY"),s.getDouble("facilityWalkZ"));
-        var delta=p.position().subtract(previous);var walking=WALKING.get(p.getUUID());
-        boolean continuous=s.getLong("facilityWalkTick")==now-1&&s.getString("facilityWalkDim").equals(p.level().dimension().location().toString());
-        if(walking!=null&&walking.valid(p)&&walking.contains(p.blockPosition())&&continuous&&delta.lengthSqr()<2.25
+        var walking=WALKING.get(p.getUUID());
+        if(walking==null)return;
+        var wt=WALK_STATE.computeIfAbsent(p.getUUID(),k->new WalkTracker());
+        var dim=p.level().dimension();
+        double dx=p.getX()-wt.x,dy=p.getY()-wt.y,dz=p.getZ()-wt.z;
+        boolean continuous=wt.tick==now-1&&wt.dim==dim;
+        if(walking.valid(p)&&walking.contains(p.blockPosition())&&continuous&&dx*dx+dy*dy+dz*dz<2.25
                 &&p.onGround()&&!p.getAbilities().flying&&!p.isPassenger()){
-            double distance=s.getDouble("audienceWalk")+Math.sqrt(delta.x*delta.x+delta.z*delta.z);
-            s.putDouble("audienceWalk",Math.min(16,distance));
+            double distance=wt.distance+Math.sqrt(dx*dx+dz*dz);
+            wt.distance=Math.min(16,distance);
             if(distance>=16)Hk3EggRuntime.observe(p,"audience_walked",Map.of("distance","16"));
         }
-        s.putDouble("facilityWalkX",p.getX());s.putDouble("facilityWalkY",p.getY());s.putDouble("facilityWalkZ",p.getZ());
-        s.putLong("facilityWalkTick",now);s.putString("facilityWalkDim",p.level().dimension().location().toString());
+        wt.x=p.getX();wt.y=p.getY();wt.z=p.getZ();wt.tick=now;wt.dim=dim;
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){
         WALKING.remove(e.getEntity().getUUID());
         RETURNS.remove(e.getEntity().getUUID());
+        WALK_STATE.remove(e.getEntity().getUUID());
+        RETURN_STATE.remove(e.getEntity().getUUID());
         if(e.getEntity() instanceof ServerPlayer p){var s=Hk3EggRuntime.state(p);s.remove("facilityWalkTick");s.remove("consensusReturnSite");}
     }
     @SubscribeEvent public static void stopped(ServerStoppedEvent e){
         WALKING.entrySet().removeIf(v->v.getValue().machine().getLevel().getServer()==e.getServer());
         RETURNS.entrySet().removeIf(v->v.getValue().machine().getLevel().getServer()==e.getServer());
+        WALK_STATE.clear();
+        RETURN_STATE.clear();
     }
 }

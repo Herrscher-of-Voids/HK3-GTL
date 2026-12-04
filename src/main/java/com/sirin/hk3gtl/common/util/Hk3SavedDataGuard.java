@@ -15,8 +15,8 @@ public final class Hk3SavedDataGuard {
     public static <T extends SavedData> T get(MinecraftServer server, String name,
                                              Function<CompoundTag, T> load, Supplier<T> create) {
         if (!server.isSameThread()) throw new IllegalStateException("Saved ledger requires server thread");
-        Path file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(name + ".dat");
-        return server.overworld().getDataStorage().computeIfAbsent(load, () -> freshIfMissing(file, create), name);
+        return server.overworld().getDataStorage().computeIfAbsent(load,
+                () -> freshIfMissing(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(name + ".dat"), create), name);
     }
 
     /** 存在或无法判定是否存在都拒绝覆盖；先检查再调用工厂，错误不会获得可写空账本。 */

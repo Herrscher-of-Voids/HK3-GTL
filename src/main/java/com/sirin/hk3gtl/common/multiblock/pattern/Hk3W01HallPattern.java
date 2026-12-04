@@ -8,18 +8,33 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import java.lang.ref.SoftReference;
 
 /** W01搭建与预览共用布局和四向坐标，成型委托GTL原生匹配。 */
 public final class Hk3W01HallPattern extends Hk3NativeWonderPattern {
-    private static final class Data { static final Hk3W01HallLayout VALUE = Hk3W01HallLayout.load(); }
-    public static Hk3W01HallLayout layout() { return Data.VALUE; }
+    private static final class HeaderData { static final Hk3W01HallLayout.Header VALUE = Hk3W01HallLayout.readHeader(); }
+    private static volatile SoftReference<Hk3W01HallLayout> cachedLayout;
+    public static Hk3W01HallLayout layout() {
+        var ref = cachedLayout;
+        var cached = ref != null ? ref.get() : null;
+        if (cached != null) return cached;
+        synchronized (Hk3W01HallPattern.class) {
+            ref = cachedLayout;
+            cached = ref != null ? ref.get() : null;
+            if (cached != null) return cached;
+            var loaded = Hk3W01HallLayout.load();
+            cachedLayout = new SoftReference<>(loaded);
+            return loaded;
+        }
+    }
     private final BlockState[][] states;
 
     public Hk3W01HallPattern(MultiblockMachineDefinition definition) {
         super("W01", definition);
-        states = new BlockState[4][layout().palette().size()];
+        var palette = HeaderData.VALUE.palette();
+        states = new BlockState[4][palette.size()];
         for (int i = 0; i < states[0].length; i++) {
-            BlockState base = state(layout().palette().get(i));
+            BlockState base = state(palette.get(i));
             for (int turn = 0; turn < 4; turn++) states[turn][i] = base.rotate(Rotation.values()[turn]);
         }
     }
@@ -34,7 +49,9 @@ public final class Hk3W01HallPattern extends Hk3NativeWonderPattern {
     public static LongOpenHashSet requiredChunks(BlockPos center, int turn) {
         var result = new LongOpenHashSet();
         var pos = new BlockPos.MutableBlockPos();
-        for (long cell : layout().cells()) {
+        var data = layout();
+        for (int i = 0, count = data.count(); i < count; i++) {
+            long cell = data.cell(i);
             position(pos, center, Hk3W01HallLayout.x(cell), Hk3W01HallLayout.y(cell), Hk3W01HallLayout.z(cell), turn);
             result.add(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
         }
@@ -46,7 +63,7 @@ public final class Hk3W01HallPattern extends Hk3NativeWonderPattern {
     }
     public BlockState expectedState(long cell, int turn) { return states[turn][Hk3W01HallLayout.state(cell)]; }
     public static void position(BlockPos.MutableBlockPos pos, BlockPos center, int x, int y, int z, int turn) {
-        var data = layout(); x -= data.controllerX(); y -= data.controllerY(); z -= data.controllerZ();
+        var data = HeaderData.VALUE; x -= data.controllerX(); y -= data.controllerY(); z -= data.controllerZ();
         int rx = switch (turn) { case 1 -> -z; case 2 -> -x; case 3 -> z; default -> x; };
         int rz = switch (turn) { case 1 -> x; case 2 -> -z; case 3 -> -x; default -> z; };
         pos.set(center.getX() + rx, center.getY() + y, center.getZ() + rz);

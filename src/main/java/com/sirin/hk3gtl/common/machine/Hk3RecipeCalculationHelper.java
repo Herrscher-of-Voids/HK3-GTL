@@ -12,6 +12,7 @@ import com.gregtechceu.gtceu.api.recipe.modifier.ParallelLogic;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
 import com.sirin.hk3gtl.common.capability.HonkaiWirelessNetwork;
 import com.sirin.hk3gtl.common.capability.IDualEnergyConsumer;
+import com.sirin.hk3gtl.common.recipe.power.Hk3IsolatedPower;
 import com.sirin.hk3gtl.common.recipe.power.Hk3RecipePower;
 import com.sirin.hk3gtl.common.research.Hk3RecipeAccess;
 import com.sirin.hk3gtl.common.research.Hk3ResearchRequirementPolicy;
@@ -29,6 +30,8 @@ import java.util.*;
 public final class Hk3RecipeCalculationHelper {
 
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final long[] ZERO_PARALLEL = {0, 0};
+    private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
 
     private Hk3RecipeCalculationHelper() {}
 
@@ -87,28 +90,41 @@ public final class Hk3RecipeCalculationHelper {
      * @return [0]=实际并行量, [1]=该并行量消耗的 EU（估算）
      */
     public static long[] calculateParallel(IRecipeCapabilityHolder machine, GTRecipe recipe, long maxParallel) {
-        if (maxParallel <= 0) return new long[]{0, 0};
+        if (machine instanceof Hk3WorkableMultiblockMachine hk)
+            maxParallel = Hk3IsolatedPower.parallel(hk.getRecipeLogic(), recipe, maxParallel);
+        if (maxParallel <= 0) return ZERO_PARALLEL;
 
         // 无线网按实际余额供电，物料初筛不使用单安培电压限制。
         GTRecipe testRecipe = machine instanceof Hk3WorkableMultiblockMachine
                 ? Hk3RecipePower.withoutEU(recipe) : recipe.copy();
         // 并行计算仅读取已匹配的输入仓，先试配并绑定样板槽。
-        if (!RecipeRunnerHelper.matchRecipeInputNoMEInnerCache(machine, testRecipe)) return new long[]{0, 0};
+        if (!RecipeRunnerHelper.matchRecipeInputNoMEInnerCache(machine, testRecipe)) return ZERO_PARALLEL;
         var parallelResult = ParallelLogic.applyParallel((MetaMachine) machine, testRecipe,
                 (int) Math.min(maxParallel, Integer.MAX_VALUE), false);
         int limitedParallel = parallelResult.getSecond();
 
-        if (limitedParallel <= 0) return new long[]{0, 0};
+        if (limitedParallel <= 0) return ZERO_PARALLEL;
 
         long actualParallel = Math.min((long) limitedParallel, maxParallel);
         long energyPerTick = getRecipeEUt(recipe);
-        BigInteger totalEnergy = BigInteger.valueOf(energyPerTick).abs()
-                .multiply(BigInteger.valueOf(recipe.duration).abs())
-                .multiply(BigInteger.valueOf(actualParallel));
-        long saturatedEnergy = totalEnergy.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0
-                ? Long.MAX_VALUE : totalEnergy.longValue();
+        long saturatedEnergy = saturatedEnergy(energyPerTick, recipe.duration, actualParallel);
 
         return new long[]{actualParallel, saturatedEnergy};
+    }
+
+    private static long saturatedEnergy(long energyPerTick, int duration, long parallel) {
+        long eut = energyPerTick == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(energyPerTick);
+        long dur = Math.abs((long) duration);
+        if (eut == 0 || dur == 0 || parallel <= 0) return 0L;
+        if (eut <= Long.MAX_VALUE / dur) {
+            long perParallel = eut * dur;
+            if (perParallel <= Long.MAX_VALUE / parallel) return perParallel * parallel;
+            return Long.MAX_VALUE;
+        }
+        BigInteger total = BigInteger.valueOf(energyPerTick).abs()
+                .multiply(BigInteger.valueOf(dur))
+                .multiply(BigInteger.valueOf(parallel));
+        return total.compareTo(MAX_LONG) > 0 ? Long.MAX_VALUE : total.longValue();
     }
 
     private static long getRecipeEUt(GTRecipe recipe) {

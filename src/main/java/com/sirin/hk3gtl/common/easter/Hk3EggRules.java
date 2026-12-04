@@ -23,13 +23,37 @@ public final class Hk3EggRules {
     }
     public record Rule(String id,String event,List<Check> checks){
         public Rule {checks=List.copyOf(checks);}
-        public boolean matches(String name,Map<String,String> facts){return name.equals(event)&&!checks.isEmpty()&&checks.stream().allMatch(c->c.matches(facts));}
+        public boolean matches(String name,Map<String,String> facts){
+            if(!name.equals(event)||checks.isEmpty())return false;
+            for(int i=0,n=checks.size();i<n;i++)if(!checks.get(i).matches(facts))return false;
+            return true;
+        }
     }
     private static final List<Rule> RULES=load();
     private static final Map<String,List<Rule>> BY_EVENT=index(RULES);
+    private record Selector(String field,Map<String,List<Rule>> byValue){}
+    private static final Map<String,Selector> SELECTORS=new HashMap<>();
+    static {
+        BY_EVENT.forEach((event,rules)->{
+            if(rules.size()<2)return;
+            var first=rules.get(0).checks().get(0);
+            if(first.op()!=Operation.EQ)return;
+            var byValue=new HashMap<String,List<Rule>>();
+            for(var rule:rules){
+                var check=rule.checks().get(0);
+                if(check.op()!=Operation.EQ||!check.field().equals(first.field()))return;
+                byValue.computeIfAbsent(check.value(),key->new ArrayList<>()).add(rule);
+            }
+            SELECTORS.put(event,new Selector(first.field(),byValue));
+        });
+    }
     private Hk3EggRules(){}
     public static List<Rule> all(){return RULES;}
     public static List<Rule> forEvent(String event){return BY_EVENT.getOrDefault(event,List.of());}
+    static List<Rule> candidates(String event,Map<String,String> facts){
+        var selector=SELECTORS.get(event);
+        return selector==null?forEvent(event):selector.byValue().getOrDefault(facts.get(selector.field()),List.of());
+    }
     public static Map<String,List<Rule>> index(List<Rule> rules){
         var result=new LinkedHashMap<String,List<Rule>>();
         for(var r:rules)result.computeIfAbsent(r.event,k->new ArrayList<>()).add(r);

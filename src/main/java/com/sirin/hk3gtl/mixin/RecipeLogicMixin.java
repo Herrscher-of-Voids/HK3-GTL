@@ -33,6 +33,7 @@ public class RecipeLogicMixin {
     @Inject(method = "handleRecipeWorking", at = @At("HEAD"), cancellable = true, require = 1)
     private void hk3gtl$applyWorkingGuards(CallbackInfo ci) {
         RecipeLogic self = (RecipeLogic) (Object) this;
+        if (self instanceof com.sirin.hk3gtl.common.machine.Hk3RecipeLogic) return;
         GTRecipe recipe = self.getLastRecipe();
         if (recipe == null) return;
 

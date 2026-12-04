@@ -4,7 +4,6 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import gzip
 import hashlib
-import importlib.util
 import json
 import mmap
 import os
@@ -21,9 +20,10 @@ LOG = Path(os.environ.get('HK3GTL_COMPACT_LOG', ROOT / 'logs/remove-fixed-ports-
 ROW = np.dtype([('pos', '>i4'), ('state', '>u2'), ('bytes', '>i4')])
 RUN = struct.Struct('>iiiHi')
 CELL = re.compile(rb'\{\s*"pos"\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]\s*,\s*"state"\s*:\s*"([^"\\]+)"\s*\}')
-spec = importlib.util.spec_from_file_location('nbt_source', Path(__file__).with_name('build_late_approved_resources_20261026.py'))
-nbt = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(nbt)
+if __package__:
+    from . import build_late_approved_resources_20261026 as nbt
+else:
+    import build_late_approved_resources_20261026 as nbt
 
 
 def digest(path):
@@ -98,13 +98,13 @@ def read_source(key, meta):
     return meta['size_xyz'], meta['controller'], palette, count, chunks()
 
 
-def write_material_index(key, palette, used_states):
-    index = OUT / 'structures/jei_materials' / (key + '.txt')
+def write_material_index(key, palette, used_states, out=OUT):
+    index = out / 'structures/jei_materials' / (key + '.txt')
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text(''.join(palette[i] + '\n' for i in sorted(used_states)), encoding='ascii')
 
 
-def index_existing(path):
+def index_existing(path, out=OUT):
     with gzip.open(path, 'rb') as g:
         header = struct.unpack('>9iH', g.read(38))
         assert header[:2] == (0x484b3350, 2)
@@ -118,16 +118,16 @@ def index_existing(path):
             g.read(nb)
             remaining -= length
         assert not g.read(1)
-    write_material_index(path.name.removesuffix('.bin.gz'), palette, used_states)
+    write_material_index(path.name.removesuffix('.bin.gz'), palette, used_states, out)
 
 
-def build(key):
+def build(key, out=OUT):
     metadata_path = RES / 'structures/approved' / (key+'.json')
     meta = json.loads(metadata_path.read_text(encoding='utf-8'))
     meta['size_xyz']=meta.get('size_xyz',meta.get('size'))
     size, controller, palette, count, chunks = read_source(key, meta)
     assert list(size) == meta['size_xyz'] and list(controller) == meta['controller'] and count == meta['blocks']
-    destination = OUT / 'structures/compact' / (key+'.bin.gz')
+    destination = out / 'structures/compact' / (key+'.bin.gz')
     destination.parent.mkdir(parents=True, exist_ok=True)
     canonical = hashlib.sha256(); runs = entities = seen = 0
     occupied = np.zeros((int(np.prod(size))+7)//8, dtype=np.uint8)
@@ -202,9 +202,9 @@ def build(key):
              'compact_records_sha256':canonical.hexdigest(), 'compact_sha256':digest(destination),
              'source_architecture_sha256':digest(RES/'approved_architecture'/(key+'.json')),
              'runtime_format':'HK3P/2; original-order arithmetic runs; full entity NBT'})
-    target=OUT/'compact_architecture'/(key+'.json');target.parent.mkdir(parents=True,exist_ok=True)
+    target=out/'compact_architecture'/(key+'.json');target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(json.dumps(small,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
-    write_material_index(key, palette, used_states)
+    write_material_index(key, palette, used_states, out)
     result={'key':key,'blocks':count,'runs':runs,'entities':entities,'bytes':destination.stat().st_size,
             'records_sha256':canonical.hexdigest(),'layout_records_sha256':layout_digest.hexdigest(),
             'layout_state_overrides':len(overrides),'all_records_and_entities_equal':True}

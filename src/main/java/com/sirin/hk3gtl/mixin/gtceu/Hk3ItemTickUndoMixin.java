@@ -18,7 +18,8 @@ public abstract class Hk3ItemTickUndoMixin {
             "Lcom/lowdragmc/lowdraglib/misc/ItemStackTransfer;extractItem(IIZ)Lnet/minecraft/world/item/ItemStack;"), require = 1)
     private static ItemStack hk3gtl$extract(ItemStackTransfer storage, int slot, int amount, boolean simulate,
             IO io, GTRecipe recipe, List<Ingredient> left, boolean simulation, IO handlerIO, ItemStackTransfer original) {
-        return Hk3MaterialTick.item(recipe, storage, slot, simulate || simulation,
+        if (simulate || simulation || !Hk3MaterialTick.isActive()) return storage.extractItem(slot, amount, simulate);
+        return Hk3MaterialTick.item(recipe, storage, slot, false,
                 () -> storage.extractItem(slot, amount, simulate));
     }
 
@@ -26,7 +27,8 @@ public abstract class Hk3ItemTickUndoMixin {
             "Lcom/lowdragmc/lowdraglib/misc/ItemStackTransfer;insertItem(ILnet/minecraft/world/item/ItemStack;Z)Lnet/minecraft/world/item/ItemStack;"), require = 1)
     private static ItemStack hk3gtl$insert(ItemStackTransfer storage, int slot, ItemStack stack, boolean simulate,
             IO io, GTRecipe recipe, List<Ingredient> left, boolean simulation, IO handlerIO, ItemStackTransfer original) {
-        return Hk3MaterialTick.item(recipe, storage, slot, simulate || simulation,
+        if (simulate || simulation || !Hk3MaterialTick.isActive()) return storage.insertItem(slot, stack, simulate);
+        return Hk3MaterialTick.item(recipe, storage, slot, false,
                 () -> storage.insertItem(slot, stack, simulate));
     }
 }

@@ -23,14 +23,23 @@ public final class Hk3PortPayment {
         public ChangeFailure(BigInteger actual, RuntimeException cause) { super(cause); this.actual = actual; }
     }
     public static BigInteger available(List<Port> ports) {
-        return ports.stream().map(Port::available).reduce(BigInteger.ZERO, BigInteger::add);
+        BigInteger total = BigInteger.ZERO;
+        for (int i = 0, n = ports.size(); i < n; i++) total = total.add(ports.get(i).available());
+        return total;
     }
     public static BigInteger power(List<Port> ports) {
-        return ports.stream().map(Port::power).reduce(BigInteger.ZERO, BigInteger::add);
+        BigInteger total = BigInteger.ZERO;
+        for (int i = 0, n = ports.size(); i < n; i++) total = total.add(ports.get(i).power());
+        return total;
     }
     public static BigInteger availablePower(List<Port> ports) {
-        return ports.stream().map(port -> port.available().min(port.power()).max(BigInteger.ZERO))
-                .reduce(BigInteger.ZERO, BigInteger::add);
+        BigInteger total = BigInteger.ZERO;
+        for (int i = 0, n = ports.size(); i < n; i++) {
+            var port = ports.get(i);
+            var usable = port.available().min(port.power());
+            if (usable.signum() > 0) total = total.add(usable);
+        }
+        return total;
     }
     public static boolean pay(List<Port> ports, BigInteger cost, Hk3EnergyTick tick) {
         tick.requireOpen();

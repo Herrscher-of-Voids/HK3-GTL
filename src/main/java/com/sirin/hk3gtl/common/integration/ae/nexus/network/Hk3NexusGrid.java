@@ -26,29 +26,29 @@ import appeng.api.storage.MEStorage;
 import appeng.api.util.DimensionalBlockPos;
 import appeng.parts.networking.CablePart;
 import appeng.helpers.patternprovider.PatternContainer;
-import appeng.me.InWorldGridNode;
 import appeng.util.Platform;
 import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
 import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
 import com.sirin.hk3gtl.common.machine.ae.Hk3NexusMachine;
 import com.sirin.hk3gtl.common.machine.ae.Hk3NexusMachines;
-import com.sirin.hk3gtl.mixin.ae.Hk3NexusChunkMapAccess;
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 import java.math.BigInteger;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -56,23 +56,22 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 
+@Mod.EventBusSubscriber(modid = "hk3gtl")
 public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IStorageProvider, IWirelessAccessPoint, PatternContainer {
     private static final Map<MinecraftServer, Set<Hk3NexusGrid>> LOADED = new IdentityHashMap<>();
+    private static final Map<MinecraftServer, Map<IGridNode, BlockPos>> READY = new IdentityHashMap<>();
     private final Runnable changed;
     private IManagedGridNode node;
     private CompoundTag nodeData = new CompoundTag();
     private final Hk3NexusCells cells;
     private InternalInventory patterns;
     private final Map<IGridNode, IGridConnection> wireless = new IdentityHashMap<>();
-    private final Set<IGridNode> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-    private final List<ChunkHolder> scanChunks = new ArrayList<>();
-    private final Set<GlobalPos> pending = new LinkedHashSet<>();
+    private final ObjectLinkedOpenHashSet<IGridNode> pending = new ObjectLinkedOpenHashSet<>();
     private IGridConnection bridge;
+    private boolean bridgesDirty;
     private ServerLevel level;
     private BlockPos pos;
     private UUID owner;
-    private int scanIndex;
-    private int scanBudget = 4;
 
     public Hk3NexusGrid(Runnable changed) {
         this.changed = changed;
@@ -84,6 +83,7 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
         return GridHelper.createManagedNode(this, new IGridNodeListener<Hk3NexusGrid>() {
             @Override public void onSaveChanges(Hk3NexusGrid owner, IGridNode gridNode) { changed.run(); }
             @Override public void onGridChanged(Hk3NexusGrid owner, IGridNode gridNode) {
+                owner.bridgesDirty = true;
                 gridNode.getGrid().getPathingService().repath();
             }
         }).setInWorldNode(true).setFlags(GridFlags.DENSE_CAPACITY)
@@ -95,9 +95,10 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
         this.level = level;
         this.pos = pos.immutable();
         this.owner = owner;
-        node.setOwningPlayerId(IPlayerRegistry.getMapping(level).getPlayerId(owner));
         node.create(level, pos);
+        node.setOwningPlayerId(IPlayerRegistry.getMapping(level).getPlayerId(owner));
         LOADED.computeIfAbsent(level.getServer(), ignored -> new LinkedHashSet<>()).add(this);
+        rescan();
         rebuildBridges(level.getServer());
         node.getGrid().getPathingService().repath();
     }
@@ -109,8 +110,6 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
         if (bridge != null && node.getNode().getConnections().contains(bridge)) bridge.destroy();
         bridge = null;
         wireless.clear();
-        seen.clear();
-        scanChunks.clear();
         pending.clear();
         var crafting = node.getNode().getService(ICraftingProvider.class);
         nodeData = new CompoundTag();
@@ -123,98 +122,110 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
         if (LOADED.get(server).isEmpty()) LOADED.remove(server);
         else rebuildBridges(server);
         level = null;
-        scanIndex = 0;
-        scanBudget = 4;
     }
 
-    public static void nodeReady(IGridNode target) {
-        if (!(target instanceof InWorldGridNode inWorld) || target.getOwner() instanceof CablePart) return;
-        var nexuses = LOADED.get(target.getLevel().getServer());
-        if (nexuses == null) return;
-        var position = GlobalPos.of(target.getLevel().dimension(), inWorld.getLocation());
-        for (var nexus : nexuses) nexus.pending.add(position);
+    public static void nodeReady(IGridNode target, BlockPos position) {
+        var host = target.getOwner();
+        if (host instanceof CablePart || host instanceof Hk3NexusGrid
+                || position == null && !(host instanceof IPart || host instanceof IInWorldGridNodeHost)) return;
+        var server = target.getLevel().getServer();
+        READY.computeIfAbsent(server, ignored -> new LinkedHashMap<>()).put(target, position == null ? null : position.immutable());
+        for (var nexus : LOADED.getOrDefault(server, Set.of())) nexus.pending.add(target);
+    }
+
+    public static void nodeChanged(IGridNode target) {
+        var server = target.getLevel().getServer();
+        if (READY.getOrDefault(server, Map.of()).containsKey(target))
+            for (var nexus : LOADED.getOrDefault(server, Set.of())) nexus.pending.add(target);
+    }
+
+    public static void nodeDestroyed(IGridNode target) {
+        var server = target.getLevel().getServer();
+        var ready = READY.get(server);
+        if (ready == null || !ready.keySet().remove(target)) return;
+        for (var nexus : LOADED.getOrDefault(server, Set.of())) {
+            nexus.pending.remove(target);
+            nexus.wireless.remove(target);
+        }
+    }
+
+    @SubscribeEvent public static void serverStopped(ServerStoppedEvent event) {
+        READY.remove(event.getServer());
+        LOADED.remove(event.getServer());
     }
 
     public boolean rescan() {
         if (!node.isReady()) return false;
-        scanIndex = 0;
-        scanChunks.clear();
-        seen.clear();
-        scanBudget = 32;
+        pending.addAll(READY.getOrDefault(level.getServer(), Map.of()).keySet());
         return true;
     }
 
     public void tick() {
-        if (!node.isReady()) return;
-        var updates = pending.iterator();
-        for (int step = 0; step < 64 && updates.hasNext(); step++) {
-            var position = updates.next();
-            updates.remove();
-            var dimension = level.getServer().getLevel(position.dimension());
-            var chunk = dimension.getChunkSource().getChunkNow(position.pos().getX() >> 4, position.pos().getZ() >> 4);
-            if (chunk != null) {
-                var entity = chunk.getBlockEntity(position.pos());
-                if (entity != null) discover(entity);
-            }
+        int count = Math.min(64, pending.size());
+        for (int i = 0; i < count && !pending.isEmpty(); i++) discover(pending.removeFirst());
+        if (bridgesDirty) {
+            bridgesDirty = false;
+            if (LOADED.get(level.getServer()).size() > 1) rebuildBridges(level.getServer());
         }
-        if (scanIndex == 0) {
-            for (var dimension : level.getServer().getAllLevels()) {
-                for (var holder : ((Hk3NexusChunkMapAccess) dimension.getChunkSource().chunkMap).hk3gtl$loadedChunks())
-                    scanChunks.add(holder);
-            }
-        }
-        for (int step = 0; step < scanBudget && scanIndex < scanChunks.size(); step++) {
-            var chunk = scanChunks.get(scanIndex++).getFullChunk();
-            if (chunk != null) for (var entity : chunk.getBlockEntities().values()) discover(entity);
-        }
-        if (scanIndex < scanChunks.size()) return;
-        scanIndex = 0;
-        scanChunks.clear();
-        scanBudget = 4;
-        var iterator = wireless.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var link = iterator.next();
-            if (seen.contains(link.getKey())) continue;
-            if (link.getKey().getConnections().contains(link.getValue())) link.getValue().destroy();
-            iterator.remove();
-        }
-        seen.clear();
-        rebuildBridges(level.getServer());
     }
 
-    private void discover(BlockEntity entity) {
-        if (entity.isRemoved()) return;
-        if (entity instanceof IPartHost parts) {
-            discover(parts.getPart(null));
-            for (var direction : Direction.values()) discover(parts.getPart(direction));
+    private void discover(IGridNode target) {
+        var owner = target.getOwner();
+        if (owner instanceof IPart part) {
+            if (part.getGridNode() == target) connect(target);
             return;
         }
-        var host = GridHelper.getNodeHost(entity.getLevel(), entity.getBlockPos());
-        if (host != null) {
-            connect(host.getGridNode(null));
-            for (var direction : Direction.values()) connect(host.getGridNode(direction));
+        if (owner instanceof IInWorldGridNodeHost host) {
+            if (exposes(host, target)) connect(target);
+            return;
+        }
+        var world = target.getLevel();
+        var position = READY.get(world.getServer()).get(target);
+        var chunk = world.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4);
+        if (chunk == null) {
+            pending.add(target);
+            return;
+        }
+        if (chunk.getBlockEntity(position) instanceof IPartHost parts) {
+            if (matches(parts.getPart(null), target)) connect(target);
+            else for (var side : Direction.values()) if (matches(parts.getPart(side), target)) { connect(target); break; }
+        } else {
+            var host = GridHelper.getNodeHost(world, position);
+            if (host != null && exposes(host, target)) connect(target);
         }
     }
 
-    private void discover(IPart part) {
-        if (part != null && !(part instanceof CablePart)) connect(part.getGridNode());
+    private static boolean matches(IPart part, IGridNode target) {
+        return part != null && !(part instanceof CablePart) && part.getGridNode() == target;
+    }
+
+    private static boolean exposes(IInWorldGridNodeHost host, IGridNode target) {
+        if (host.getGridNode(null) == target) return true;
+        for (var side : Direction.values()) if (host.getGridNode(side) == target) return true;
+        return false;
+    }
+
+    private boolean canLink(IGridNode target) {
+        if (target.getOwningPlayerId() >= 0 && target.getOwningPlayerId() != node.getNode().getOwningPlayerId()) return false;
+        for (var nexus : target.getGrid().getMachines(Hk3NexusGrid.class)) if (!owner.equals(nexus.owner)) return false;
+        return true;
     }
 
     private void connect(IGridNode target) {
-        if (target == null || target == node.getNode()) return;
-        if (target.getOwningPlayerId() >= 0 && target.getOwningPlayerId() != node.getNode().getOwningPlayerId()) return;
-        for (var nexus : target.getGrid().getMachines(Hk3NexusGrid.class))
-            if (!owner.equals(nexus.owner)) return;
-        if (!seen.add(target)) return;
         var connections = target.getConnections();
-        var existing = wireless.get(target);
-        if (existing != null && connections.contains(existing)) return;
-        for (var connection : connections) {
-            if (connection.getOtherSide(target) != node.getNode()) continue;
-            wireless.remove(target);
+        if (!canLink(target)) {
+            var link = wireless.remove(target);
+            if (link != null && connections.contains(link)) link.destroy();
             return;
         }
-        wireless.put(target, GridHelper.createConnection(node.getNode(), target));
+        var self = node.getNode();
+        for (var link : connections) {
+            if (link.getOtherSide(target) != self) continue;
+            if (link.getDirection(target) == null) wireless.put(target, link);
+            else wireless.remove(target);
+            return;
+        }
+        wireless.put(target, GridHelper.createConnection(self, target));
     }
 
     private static void rebuildBridges(MinecraftServer server) {
@@ -262,6 +273,9 @@ public final class Hk3NexusGrid implements IInWorldGridNodeHost, IActionHost, IS
     public IItemTransfer pager(int page, int size) { return cells.pager(() -> page, size); }
     public IItemTransfer pager(IntSupplier page, int size) { return cells.pager(page, size); }
     public BigInteger stored(AEKey key) { return cells.stored(key); }
+    public Set<AEKey> infiniteSources() {
+        return Hk3InfiniteSources.collect(getGrid().getStorageService().getInventory(), IActionSource.ofMachine(this));
+    }
     public boolean isInfiniteSource(AEKey key) {
         return Hk3InfiniteSources.contains(getGrid().getStorageService().getInventory(), key, IActionSource.ofMachine(this));
     }

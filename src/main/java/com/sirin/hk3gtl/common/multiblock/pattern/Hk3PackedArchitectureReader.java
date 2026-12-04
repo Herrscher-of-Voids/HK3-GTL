@@ -12,6 +12,34 @@ public final class Hk3PackedArchitectureReader {
     private Hk3PackedArchitectureReader() {}
 
     public record PatternData(String key, int[] size, int[] controller, long[] cells, String[] palette) {}
+    public record PatternHeader(String key, int[] size, int[] controller, int cellCount, String[] palette) {}
+
+    public static PatternHeader readPatternHeader(String key) {
+        try (var input = Hk3StructureStream.open(key);
+             var metadata = Hk3ApprovedArchitecture.class.getResourceAsStream("/data/hk3gtl/compact_architecture/" + key + ".json");
+             var stream = new Hk3StructureStream(input)) {
+            var json = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(metadata, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            var h = stream.header();
+            int[] size = {h.width(), h.height(), h.depth()}, center = {h.cx(), h.cy(), h.cz()};
+            if (!key.equals(json.get("key").getAsString())
+                    || !Arrays.equals(size, GSON.fromJson(json.get("size"), int[].class))
+                    || !Arrays.equals(center, GSON.fromJson(json.get("controller"), int[].class)))
+                throw invalid("紧凑建筑身份或坐标不符");
+            var palette = new ArrayList<>(h.palette());
+            var stateOverrides = json.getAsJsonObject("layout_state_overrides");
+            if (stateOverrides != null) for (var entry : stateOverrides.entrySet()) {
+                int position = Integer.parseInt(entry.getKey());
+                if (position < 0 || position >= h.volume()) throw invalid("接口修正越界");
+                String state = entry.getValue().getAsString();
+                int index = palette.indexOf(state);
+                if (index < 0) { index = palette.size(); palette.add(state); }
+                if (index > 65535 || state.isBlank()) throw invalid("接口修正材料错误");
+            }
+            return new PatternHeader(key, size, center, h.count(), palette.toArray(String[]::new));
+        } catch (IOException error) {
+            throw new java.io.UncheckedIOException("读取巨构判定蓝图头失败：" + key, error);
+        }
+    }
 
     public static PatternData readPattern(String key) {
         try (var input = Hk3StructureStream.open(key);

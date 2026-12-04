@@ -51,7 +51,7 @@ public final class Hk3EggAeMenus {
         var view=CELLS.get(p.getUUID());
         if(view!=null&&view.menu()==menu&&menu instanceof CellWorkbenchMenu cell&&cell.getBlockEntity()!=null&&!view.snapshot().equals(cell.getBlockEntity().saveWithoutMetadata()))CELLS.remove(p.getUUID());
     }
-    @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.PlayerTickEvent e){if(e.phase==net.minecraftforge.event.TickEvent.Phase.END&&e.player instanceof ServerPlayer p)changed(p,p.containerMenu);}
+    @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.PlayerTickEvent e){if(e.phase==net.minecraftforge.event.TickEvent.Phase.END&&!CELLS.isEmpty()&&e.player instanceof ServerPlayer p)changed(p,p.containerMenu);}
     @SubscribeEvent public static void closed(PlayerContainerEvent.Close e){
         if(!(e.getEntity() instanceof ServerPlayer p))return;cancelled(p,e.getContainer());var state=CELLS.remove(p.getUUID());
         if(state!=null&&state.menu()==e.getContainer()&&e.getContainer() instanceof CellWorkbenchMenu cell&&cell.getBlockEntity()!=null&&state.snapshot().equals(cell.getBlockEntity().saveWithoutMetadata()))Hk3EggVanilla.caseEvent(p,208);

@@ -10,6 +10,7 @@ import com.gregtechceu.gtceu.api.block.MetaMachineBlock;
 import com.gregtechceu.gtceu.common.block.LampBlock;
 import com.lowdragmc.lowdraglib.utils.BlockInfo;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
@@ -36,6 +37,7 @@ import oshi.util.tuples.Triplet;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,11 +57,68 @@ public final class Hk3BuildMaterials {
     private final AutoBuildSetting setting;
     private final Map<BlockState, CompoundTag> defaultTags = new IdentityHashMap<>();
     private final Map<BlockState, Material> materialTypes = new IdentityHashMap<>();
+    private final Object2IntOpenHashMap<AEItemKey> aePool = new Object2IntOpenHashMap<>();
+    private final LinkedHashMap<AEItemKey, Long> pendingDrops = new LinkedHashMap<>();
+    private IActionSource cachedSource;
+    private boolean tickActive;
+    private boolean tickStorageResolved;
+    private MEStorage tickStorage;
+    private IItemHandler lastInvHandler;
+    private int lastInvSlot = -1;
+    private long pendingDropTotal;
 
     public Hk3BuildMaterials(ServerPlayer player, AutoBuildSetting setting) {
         this.player = player;
         this.level = player.serverLevel();
         this.setting = setting;
+    }
+
+    void beginTick() {
+        tickActive = true;
+        tickStorageResolved = false;
+        tickStorage = null;
+    }
+
+    void endTick() {
+        RuntimeException failure = null;
+        try {
+            flushDeliveries();
+        } catch (RuntimeException error) {
+            failure = error;
+        }
+        if (!aePool.isEmpty()) {
+            MEStorage storage = tickStorage;
+            IActionSource source = actionSource();
+            for (var entry : aePool.object2IntEntrySet()) {
+                int remaining = entry.getIntValue();
+                if (remaining <= 0) continue;
+                try {
+                    refundPooled(entry.getKey(), remaining, storage, source);
+                } catch (RuntimeException error) {
+                    if (failure == null) failure = error;
+                    else failure.addSuppressed(error);
+                }
+            }
+            aePool.clear();
+        }
+        tickActive = false;
+        tickStorageResolved = false;
+        tickStorage = null;
+        if (failure != null) throw failure;
+    }
+
+    private IActionSource actionSource() {
+        if (cachedSource == null) cachedSource = IActionSource.ofPlayer(player);
+        return cachedSource;
+    }
+
+    private MEStorage resolveTickStorage() {
+        if (!tickActive) return findAeStorage();
+        if (!tickStorageResolved) {
+            tickStorageResolved = true;
+            tickStorage = findAeStorage();
+        }
+        return tickStorage;
     }
 
     public boolean isSupported() {
@@ -78,20 +137,19 @@ public final class Hk3BuildMaterials {
 
         int count = material.count;
         if (count < 1) return null;
-        ItemStack wanted = material.stack.copy();
         if (setting.isAeMode()) {
-            Reservation reservation = reserveFromAe(wanted, count);
+            Reservation reservation = reserveFromAe(material.key, count);
             if (reservation != null) return reservation;
         }
-        return reserveFromInventory(wanted, count);
+        return reserveFromInventory(material.stack, count);
     }
 
     private Material resolveMaterial(BlockState state) {
-        if (state.isAir() || !supportedState(state)) return new Material(ItemStack.EMPTY, 0);
+        if (state.isAir() || !supportedState(state)) return new Material(ItemStack.EMPTY, null, 0);
         if (state.getBlock() instanceof LampBlock lamp) {
             ItemStack wanted = new ItemStack(lamp);
             wanted.setTag(lamp.getTagFromState(state));
-            return new Material(wanted, 1);
+            return new Material(wanted, AEItemKey.of(wanted), 1);
         }
         BlockInfo info = new BlockInfo(state);
         ItemStack wanted = info.getItemStackForm();
@@ -99,11 +157,12 @@ public final class Hk3BuildMaterials {
         List<ItemStack> candidates = setting.apply(new BlockInfo[]{info, info});
         if (wanted.isEmpty() || !(wanted.getItem() instanceof BlockItem) || candidates.size() != 2
                 || candidates.stream().anyMatch(candidate -> !ItemStack.isSameItemSameTags(wanted, candidate)))
-            return new Material(ItemStack.EMPTY, 0);
-        return new Material(wanted.copyWithCount(1), materialCount(state));
+            return new Material(ItemStack.EMPTY, null, 0);
+        ItemStack single = wanted.copyWithCount(1);
+        return new Material(single, AEItemKey.of(single), materialCount(state));
     }
 
-    private record Material(ItemStack stack, int count) {}
+    private record Material(ItemStack stack, AEItemKey key, int count) {}
 
     /** 创造原稿测试允许活塞头、双格门及历史实体数据，不改变生存材料策略。 */
     Reservation reserveCreativeBlueprint() {
@@ -116,21 +175,37 @@ public final class Hk3BuildMaterials {
         boolean complete = false;
         try {
             while (count > 0) {
-                Triplet<ItemStack, IItemHandler, Integer> found = AdvancedBlockPattern.foundItem(
-                        player, List.of(wanted), item -> item instanceof BlockItem);
-                if (found == null || found.getA() == null || found.getB() == null || found.getC() == null
-                        || found.getA().isEmpty() || !ItemStack.isSameItemSameTags(wanted, found.getA())) return null;
-                IItemHandler handler = found.getB();
-                int slot = found.getC();
+                IItemHandler handler = null;
+                int slot = -1;
+                int available = 0;
+                if (lastInvHandler != null && lastInvSlot >= 0 && lastInvSlot < lastInvHandler.getSlots()) {
+                    ItemStack cached = lastInvHandler.getStackInSlot(lastInvSlot);
+                    if (!cached.isEmpty() && ItemStack.isSameItemSameTags(wanted, cached)) {
+                        handler = lastInvHandler;
+                        slot = lastInvSlot;
+                        available = cached.getCount();
+                    }
+                }
+                if (handler == null) {
+                    Triplet<ItemStack, IItemHandler, Integer> found = AdvancedBlockPattern.foundItem(
+                            player, List.of(wanted), item -> item instanceof BlockItem);
+                    if (found == null || found.getA() == null || found.getB() == null || found.getC() == null
+                            || found.getA().isEmpty() || !ItemStack.isSameItemSameTags(wanted, found.getA())) return null;
+                    handler = found.getB();
+                    slot = found.getC();
+                    available = found.getA().getCount();
+                    lastInvHandler = handler;
+                    lastInvSlot = slot;
+                }
                 if (slot < 0 || slot >= handler.getSlots()) return null;
-                int taking = Math.min(count, found.getA().getCount());
+                int taking = Math.min(count, available);
                 ItemStack simulated = handler.extractItem(slot, taking, true);
                 if (!exact(simulated, wanted, taking)) return null;
                 ItemStack extracted = handler.extractItem(slot, taking, false);
                 if (extracted == null || !extracted.isEmpty()
                         && (!ItemStack.isSameItemSameTags(extracted, wanted) || extracted.getCount() > taking))
                     throw invalidProvider("背包提取返回了错误物品或数量");
-                if (!extracted.isEmpty()) reservation.debits.add(new Debit(extracted.copy(), handler, slot, null, null));
+                if (!extracted.isEmpty()) reservation.addDebit(new Debit(extracted.copy(), handler, slot, null, null));
                 if (!exact(extracted, wanted, taking)) return null;
                 count -= taking;
             }
@@ -141,16 +216,39 @@ public final class Hk3BuildMaterials {
         }
     }
 
-    private Reservation reserveFromAe(ItemStack wanted, int count) {
+    private Reservation reserveFromAe(AEItemKey key, int count) {
+        if (key == null) return null;
+        if (tickActive) {
+            int pooled = aePool.getInt(key);
+            if (pooled >= count) {
+                aePool.put(key, pooled - count);
+                return new Reservation(player, aePool, key, count);
+            }
+            MEStorage storage = resolveTickStorage();
+            if (storage == null) return null;
+            int need = count - pooled;
+            int want = Math.max(need, 512);
+            IActionSource source = actionSource();
+            long simulated = checkedAmount(storage.extract(key, want, Actionable.SIMULATE, source), want);
+            if (simulated < need) return null;
+            int fetch = (int) simulated;
+            long extracted = checkedAmount(storage.extract(key, fetch, Actionable.MODULATE, source), fetch);
+            int total = pooled + (int) extracted;
+            if (total < count) {
+                if (total > 0) aePool.put(key, total);
+                return null;
+            }
+            aePool.put(key, total - count);
+            return new Reservation(player, aePool, key, count);
+        }
         MEStorage storage = findAeStorage();
-        AEItemKey key = AEItemKey.of(wanted);
-        if (storage == null || key == null) return null;
-        IActionSource source = IActionSource.ofPlayer(player);
+        if (storage == null) return null;
+        IActionSource source = actionSource();
         long simulated = checkedAmount(storage.extract(key, count, Actionable.SIMULATE, source), count);
         if (simulated != count) return null;
         long extracted = checkedAmount(storage.extract(key, count, Actionable.MODULATE, source), count);
         Reservation reservation = new Reservation(player);
-        if (extracted > 0) reservation.debits.add(new Debit(key.toStack((int) extracted), null, -1, storage, key));
+        if (extracted > 0) reservation.addDebit(new Debit(key.toStack((int) extracted), null, -1, storage, key));
         if (extracted == count) return reservation;
         reservation.close();
         return null;
@@ -174,16 +272,30 @@ public final class Hk3BuildMaterials {
     /** 每份掉落只交付一次；外部提供方抛错后不重试未知份额，未触碰的掉落仍投放给玩家。 */
     void deliver(List<ItemStack> drops) {
         requireServerThread(player);
+        if (tickActive) {
+            for (int i = 0, len = drops.size(); i < len; i++) {
+                ItemStack stack = drops.get(i);
+                if (stack.isEmpty()) continue;
+                AEItemKey key = AEItemKey.of(stack);
+                if (key == null) continue;
+                int amount = stack.getCount();
+                pendingDrops.merge(key, (long) amount, Long::sum);
+                pendingDropTotal += amount;
+            }
+            if (pendingDropTotal >= 4096 || pendingDrops.size() >= 128) flushDeliveries();
+            return;
+        }
         int claimed = 0;
         try {
             MEStorage storage = setting.isAeMode() ? findAeStorage() : null;
+            IActionSource source = actionSource();
             for (; claimed < drops.size();) {
                 ItemStack remainder = drops.get(claimed++).copy();
                 if (remainder.isEmpty()) continue;
                 AEItemKey key = AEItemKey.of(remainder);
                 if (storage != null && key != null) {
                     long inserted = checkedAmount(storage.insert(key,remainder.getCount(),Actionable.MODULATE,
-                            IActionSource.ofPlayer(player)),remainder.getCount());
+                            source),remainder.getCount());
                     remainder.shrink((int)inserted);
                 }
                 if (!remainder.isEmpty()) {
@@ -202,6 +314,87 @@ public final class Hk3BuildMaterials {
                 catch (RuntimeException fallback) { failure.addSuppressed(fallback); }
             }
             throw failure;
+        }
+    }
+
+    void flushDeliveries() {
+        if (pendingDrops.isEmpty()) return;
+        MEStorage storage = setting.isAeMode() ? resolveTickStorage() : null;
+        IActionSource source = actionSource();
+        IItemHandler playerHandler = null;
+        boolean handlerResolved = false;
+        var iterator = pendingDrops.entrySet().iterator();
+        try {
+            while (iterator.hasNext()) {
+                var entry = iterator.next();
+                AEItemKey key = entry.getKey();
+                long remaining = entry.getValue();
+                iterator.remove();
+                pendingDropTotal -= remaining;
+                if (storage != null) {
+                    long inserted = checkedAmount(storage.insert(key, remaining, Actionable.MODULATE, source), remaining);
+                    remaining -= inserted;
+                }
+                if (remaining > 0) {
+                    if (!handlerResolved) {
+                        handlerResolved = true;
+                        playerHandler = player.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+                    }
+                    deliverToPlayer(key, remaining, playerHandler);
+                }
+            }
+        } catch (RuntimeException failure) {
+            LOGGER.error("拆除掉落交付结果未知，当前份额不重试；未处理掉落继续投放", failure);
+            while (iterator.hasNext()) {
+                var entry = iterator.next();
+                AEItemKey key = entry.getKey();
+                long remaining = entry.getValue();
+                iterator.remove();
+                pendingDropTotal -= remaining;
+                int maxStack = Math.max(1, key.getMaxStackSize());
+                while (remaining > 0) {
+                    int part = (int) Math.min(maxStack, remaining);
+                    remaining -= part;
+                    try { player.drop(key.toStack(part), false); }
+                    catch (RuntimeException fallback) { failure.addSuppressed(fallback); }
+                }
+            }
+            throw failure;
+        } finally {
+            pendingDropTotal = 0;
+        }
+    }
+
+    private void deliverToPlayer(AEItemKey key, long remaining, IItemHandler playerHandler) {
+        int maxStack = Math.max(1, key.getMaxStackSize());
+        while (remaining > 0) {
+            int part = (int) Math.min(maxStack, remaining);
+            remaining -= part;
+            ItemStack remainder = key.toStack(part);
+            if (playerHandler != null) {
+                var visited = java.util.Collections.newSetFromMap(new IdentityHashMap<IItemHandler, Boolean>());
+                remainder = insertNested(playerHandler, remainder, visited, 0);
+            }
+            if (!remainder.isEmpty()) player.getInventory().add(remainder);
+            if (!remainder.isEmpty() && player.drop(remainder, false) == null)
+                throw invalidProvider("拆除余量无法投放");
+        }
+    }
+
+    private void refundPooled(AEItemKey key, int remaining, MEStorage storage, IActionSource source) {
+        long left = remaining;
+        if (storage != null) {
+            long inserted = checkedAmount(storage.insert(key, left, Actionable.MODULATE, source), left);
+            left -= inserted;
+        }
+        if (left <= 0) return;
+        int maxStack = Math.max(1, key.getMaxStackSize());
+        while (left > 0) {
+            int part = (int) Math.min(maxStack, left);
+            left -= part;
+            ItemStack refund = key.toStack(part);
+            player.getInventory().add(refund);
+            if (!refund.isEmpty() && player.drop(refund, false) == null) throw invalidProvider("无法投放退款余量");
         }
     }
 
@@ -249,7 +442,7 @@ public final class Hk3BuildMaterials {
         return stack != null && stack.getCount() == count && ItemStack.isSameItemSameTags(stack, wanted);
     }
 
-    private static long checkedAmount(long amount, int requested) {
+    private static long checkedAmount(long amount, long requested) {
         if (amount < 0 || amount > requested) throw invalidProvider("AE返回数量超出请求范围");
         return amount;
     }
@@ -288,16 +481,32 @@ public final class Hk3BuildMaterials {
     /** 放置成功调用commit；未提交的预留在close时退回原来源。 */
     public static final class Reservation implements AutoCloseable {
         private final ServerPlayer player;
-        private final List<Debit> debits = new ArrayList<>(2);
+        private List<Debit> debits;
+        private Object2IntOpenHashMap<AEItemKey> pool;
+        private AEItemKey pooledKey;
+        private int pooledCount;
         private boolean settled;
 
         private Reservation(ServerPlayer player) { this.player = player; }
+
+        private Reservation(ServerPlayer player, Object2IntOpenHashMap<AEItemKey> pool, AEItemKey key, int count) {
+            this.player = player;
+            this.pool = pool;
+            this.pooledKey = key;
+            this.pooledCount = count;
+        }
+
+        private void addDebit(Debit debit) {
+            if (debits == null) debits = new ArrayList<>(2);
+            debits.add(debit);
+        }
 
         public void commit() {
             requireServerThread(player);
             if (settled) throw new IllegalStateException("材料事务已结算");
             settled = true;
-            debits.clear();
+            if (debits != null) debits.clear();
+            pool = null;
         }
 
         @Override
@@ -305,6 +514,12 @@ public final class Hk3BuildMaterials {
             requireServerThread(player);
             if (settled) return;
             settled = true;
+            if (pool != null) {
+                pool.addTo(pooledKey, pooledCount);
+                pool = null;
+                return;
+            }
+            if (debits == null || debits.isEmpty()) return;
             RuntimeException failure = null;
             for (int i = debits.size() - 1; i >= 0; i--) {
                 try {

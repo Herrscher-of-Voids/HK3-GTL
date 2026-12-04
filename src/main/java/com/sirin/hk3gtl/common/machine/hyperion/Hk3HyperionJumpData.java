@@ -1,10 +1,6 @@
 package com.sirin.hk3gtl.common.machine.hyperion;
 
 import com.sirin.hk3gtl.common.multiblock.build.Hk3HyperionJumpTask;
-import com.sirin.hk3gtl.common.multiblock.build.Hk3UniversalTerminalBuilder;
-import com.sirin.hk3gtl.common.research.Hk3ResearchData;
-import com.sirin.hk3gtl.common.research.Hk3ResearchExecutionContracts;
-import com.sirin.hk3gtl.common.research.Hk3ResearchTeams;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -33,7 +29,7 @@ public final class Hk3HyperionJumpData extends SavedData {
     private static final Map<MinecraftServer,Hk3HyperionJumpData> ACTIVE=new ConcurrentHashMap<>();
     private final Map<UUID,CompoundTag> arrivals=new LinkedHashMap<>();
     private Hk3HyperionJumpTask task;
-    private String status="单次跃迁 4,915,200 HW · 保持舰体朝向";
+    private String status="";
 
     public static Hk3HyperionJumpData get(MinecraftServer server) {
         return ACTIVE.computeIfAbsent(server,s->com.sirin.hk3gtl.common.util.Hk3SavedDataGuard.get(s,
@@ -52,44 +48,6 @@ public final class Hk3HyperionJumpData extends SavedData {
         var data=ACTIVE.get(ship.getLevel().getServer());
         return data!=null&&data.task!=null&&data.task.isSource(ship);
     }
-    public void start(Hk3HyperionMachine ship,ServerPlayer actor,String dimension,BlockPos target) {
-        if(task!=null) {actor.sendSystemMessage(net.minecraft.network.chat.Component.literal("服务器已有整舰跃迁任务"));return;}
-        var server=actor.server;var team=ship.getResearchTeamUUID();var research=Hk3ResearchData.get(server);
-        if(!Hk3ResearchTeams.canManage(server,team,actor.getUUID())||!actor.getAbilities().mayBuild) {
-            message(actor,"只有舰体所属团队的管理成员可导航");return;
-        }
-        if(!ship.hasVerifiedHull()||!ship.isFormed()||Hk3UniversalTerminalBuilder.isBuilding(ship)
-                ||ship.getRecipeLogic().getProgress()>0) {message(actor,"请先完成舰载工艺并通过完整舰体检查");return;}
-        if(!Hk3ResearchExecutionContracts.permitsMachine(research,team,"H01",research.hasReviewPermission(team,2))) {
-            message(actor,"尚未取得H01正式运行研究许可");return;
-        }
-        var id=ResourceLocation.tryParse(dimension);
-        var dest=id==null?null:server.getLevel(ResourceKey.create(Registries.DIMENSION,id));
-        if(dest==null) {message(actor,"目标维度不存在");return;}
-        var source=(ServerLevel)ship.getLevel();
-        if(source.dimension()==com.sirin.hk3gtl.common.dimension.Hk3Dimensions.IMAGINARY
-                ||dest.dimension()==com.sirin.hk3gtl.common.dimension.Hk3Dimensions.IMAGINARY
-                ||source.dimension()==com.sirin.hk3gtl.common.review.Hk3ReviewScene.COCOON
-                ||dest.dimension()==com.sirin.hk3gtl.common.review.Hk3ReviewScene.COCOON) {
-            message(actor,"终审场景沿原准入，舰体不能跃入或跃出");return;
-        }
-        var bounds=Hk3HyperionMachine.hullBounds(target,ship.getFrontFacing());
-        if(bounds.min().getY()<dest.getMinBuildHeight()||bounds.max().getY()>=dest.getMaxBuildHeight()
-                ||!dest.getWorldBorder().isWithinBounds(bounds.min())||!dest.getWorldBorder().isWithinBounds(bounds.max())) {
-            message(actor,"目标高度或世界边界不能容纳整舰");return;
-        }
-        var old=ship.hullBounds();
-        if(source==dest&&old.min().getX()<=bounds.max().getX()&&old.max().getX()>=bounds.min().getX()
-                &&old.min().getY()<=bounds.max().getY()&&old.max().getY()>=bounds.min().getY()
-                &&old.min().getZ()<=bounds.max().getZ()&&old.max().getZ()>=bounds.min().getZ()) {
-            message(actor,"同维跃迁的原舰与目的范围不能重叠");return;
-        }
-        ship.getRecipeLogic().setWorkingEnabled(false);
-        var occupied=new net.minecraft.world.phys.AABB(old.min(),old.max().offset(1,1,1)).inflate(8);
-        for(var player:source.players())if(occupied.contains(player.position()))player.closeContainer();
-        task=new Hk3HyperionJumpTask(this,ship,dest,target);setDirty();
-    }
-    private void message(ServerPlayer player,String text) {status=text;setDirty();player.sendSystemMessage(net.minecraft.network.chat.Component.literal(text));}
     public void finish(String text) {task.close();task=null;status=text;setDirty();}
     public void arrival(UUID player,CompoundTag point) {arrivals.put(player,point);setDirty();}
     public void deliver(ServerPlayer player) {

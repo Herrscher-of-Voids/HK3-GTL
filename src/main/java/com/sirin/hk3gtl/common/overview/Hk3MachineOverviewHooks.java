@@ -38,9 +38,11 @@ public final class Hk3MachineOverviewHooks {
     }
 
     public static boolean isPending(ServerLevel level, BlockPos pos) {
+        if (TRANSITIONS.isEmpty()) return false;
         return TRANSITIONS.containsKey(position(level, pos));
     }
     public static boolean isPending(MetaMachine machine) {
+        if (TRANSITIONS.isEmpty()) return false;
         return machine.getLevel() instanceof ServerLevel level && isPending(level, machine.getPos());
     }
     private static Position position(ServerLevel level, BlockPos pos) {
@@ -87,7 +89,6 @@ public final class Hk3MachineOverviewHooks {
 
     private static void update(MetaMachine machine, int action) {
         if (!available(machine)) return;
-        Hk3MachineOverviewData.get(((ServerLevel) machine.getLevel()).getServer());
         if (action == 1) Hk3MachineOverviewService.unloaded(machine);
         else if (!isPending(machine)) Hk3MachineOverviewService.observe(machine);
     }

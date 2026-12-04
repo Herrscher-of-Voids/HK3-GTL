@@ -398,12 +398,14 @@ public final class Hk3ExactOrderService {
         var server = event.getServer();
         var runtime = RUNTIMES.get(server);
         if (runtime == null || runtime.ledgerFault) return;
+        boolean periodic = server.getTickCount() % 20 == 0;
+        if (!periodic && runtime.previews.isEmpty() && runtime.jobs.isEmpty()) return;
         try {
             var data = Hk3ExactOrderData.get(server);
             long deadline = System.nanoTime() + 2_000_000L;
-            completePreviews(server, runtime, data, deadline);
-            completeBatches(server, runtime, data, deadline);
-            if (server.getTickCount() % 20 != 0) return;
+            if (!runtime.previews.isEmpty()) completePreviews(server, runtime, data, deadline);
+            if (!runtime.jobs.isEmpty()) completeBatches(server, runtime, data, deadline);
+            if (!periodic) return;
             syncWatches(server, runtime, data);
             if (runtime.bindings.isEmpty()) return;
             var ids = new ArrayList<>(runtime.bindings.keySet());
@@ -626,6 +628,7 @@ public final class Hk3ExactOrderService {
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
+        Hk3ExactOrderData.clearCache(event.getServer());
         var runtime = RUNTIMES.remove(event.getServer());
         if (runtime != null) {
             runtime.previews.values().forEach(job -> job.future().cancel(true));

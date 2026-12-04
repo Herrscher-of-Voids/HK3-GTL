@@ -19,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Predicate;
+import java.util.Set;
 import java.util.function.Supplier;
 
 public final class Hk3NexusManagement {
@@ -33,18 +33,18 @@ public final class Hk3NexusManagement {
     private final Hk3NexusPatternInventory patterns;
     private final Hk3NexusPatternCatalog catalog = new Hk3NexusPatternCatalog();
     private final Map<AEKey, StockTarget> targets = new LinkedHashMap<>();
-    private Predicate<AEKey> infiniteSource = key -> false;
+    private final Supplier<Set<AEKey>> infiniteSources;
     private int ticks;
 
     public Hk3NexusManagement(Supplier<IGrid> grid, Supplier<Level> level,
-                             Hk3NexusCrafting crafting, Runnable changed) {
+                             Hk3NexusCrafting crafting, Supplier<Set<AEKey>> infiniteSources, Runnable changed) {
         this.grid = grid;
         this.crafting = crafting;
+        this.infiniteSources = infiniteSources;
         this.changed = changed;
         this.patterns = new Hk3NexusPatternInventory(level, this::patternsChanged);
     }
 
-    public void setInfiniteSource(Predicate<AEKey> source) { infiniteSource = source; }
     public Hk3NexusPatternInventory patterns() { return patterns; }
     public List<IPatternDetails> localPatterns() { return patterns.patterns(); }
     public Hk3NexusPatternCatalog catalog() { return catalog; }
@@ -65,35 +65,47 @@ public final class Hk3NexusManagement {
     public void removeTarget(AEKey key) { targets.remove(key); changed.run(); }
 
     public List<StockView> stockTargets() {
+        if (targets.isEmpty()) return List.of();
         IGrid network = grid.get();
-        Map<AEKey, BigInteger> stock = network == null ? Map.of() : Hk3NexusStock.snapshot(network);
+        Set<AEKey> infinite = network == null ? Set.of() : infiniteSources.get();
+        Map<AEKey, BigInteger> stock = network == null || infinite.containsAll(targets.keySet())
+                ? Map.of() : Hk3NexusStock.snapshot(network);
+        var hosts = network == null ? List.of(crafting) : Hk3NexusCrafting.forGrid(network);
         return targets.values().stream()
                 .map(target -> new StockView(target, stock.getOrDefault(target.key(), BigInteger.ZERO),
-                        inFlight(network, target.key()), network != null && infiniteSource.test(target.key()))).toList();
-    }
-
-    private BigInteger inFlight(IGrid network, AEKey key) {
-        if (network == null) return crafting.inFlight(key);
-        return Hk3NexusCrafting.forGrid(network).stream().map(host -> host.inFlight(key)).reduce(BigInteger.ZERO, BigInteger::add);
+                        hosts.stream().map(host -> host.inFlight(target.key())).reduce(BigInteger.ZERO, BigInteger::add),
+                        infinite.contains(target.key()))).toList();
     }
 
     public void tick() {
-        if (++ticks % 20 != 0) return;
+        if (++ticks % 20 != 0 || targets.isEmpty() || !Hk3AeSettings.nexusPlannerEnabled()) return;
         IGrid network = grid.get();
         if (network == null) return;
-        catalog.refresh(network, localPatterns());
-        if (!Hk3AeSettings.nexusPlannerEnabled()) return;
-        for (var view : stockTargets()) {
-            if (!view.target().enabled() || view.infinite() || view.inFlight().signum() > 0) continue;
-            BigInteger missing = view.target().amount().subtract(view.stored()).subtract(view.inFlight());
-            if (missing.signum() > 0 && network.getCraftingService().isCraftable(view.target().key())) {
-                var target = view.target();
+        Set<AEKey> infinite = infiniteSources.get();
+        var hosts = Hk3NexusCrafting.forGrid(network);
+        Map<AEKey, BigInteger> stock = null;
+        var craftingService = network.getCraftingService();
+        for (var target : targets.values()) {
+            if (!target.enabled() || infinite.contains(target.key())) continue;
+            boolean active = false;
+            for (var host : hosts) {
+                if (host.inFlight(target.key()).signum() > 0) {
+                    active = true;
+                    break;
+                }
+            }
+            if (active) continue;
+            if (stock == null) stock = Hk3NexusStock.snapshot(network);
+            BigInteger stored = stock.getOrDefault(target.key(), BigInteger.ZERO);
+            if (target.amount().compareTo(stored) > 0 && craftingService.isCraftable(target.key())) {
                 crafting.submit(target.key(), target.batch(), target.owner());
             }
         }
     }
 
     public List<String> statusLines() {
+        var network = grid.get();
+        if (network != null) catalog.refresh(network, localPatterns());
         var lines = new ArrayList<String>();
         lines.add(grid.get() == null ? "AE网络尚未连接" : "AE节点 " + catalog.nodes() + " · 离线 " + catalog.offline());
         lines.add("未供电节点 " + catalog.unpowered() + " · 等待接收的供应器 " + catalog.busyProviders());

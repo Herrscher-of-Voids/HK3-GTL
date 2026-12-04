@@ -6,6 +6,7 @@ package com.sirin.hk3gtl.common.machine;
 
 
 
+import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.machine.feature.IMachineLife;
@@ -24,16 +25,19 @@ import com.sirin.hk3gtl.common.machine.multiblock.part.HonkaiEnergyHatchPartMach
 import com.sirin.hk3gtl.common.machine.trait.Hk3PlayerGridEnergyTrait;
 import com.sirin.hk3gtl.common.block.energy.HonkaiHatchType;
 import com.sirin.hk3gtl.common.capability.Hk3DualEnergyCosts;
+import com.sirin.hk3gtl.common.recipe.power.Hk3IsolatedPower;
 import com.sirin.hk3gtl.common.recipe.power.Hk3RecipePower;
 import com.sirin.hk3gtl.common.capability.HonkaiWirelessNetwork;
 import com.sirin.hk3gtl.common.capability.IDualEnergyConsumer;
 import com.sirin.hk3gtl.common.capability.IHonkaiEnergyContainer;
 import com.sirin.hk3gtl.common.constants.Hk3Constants;
+import com.sirin.hk3gtl.common.dispatch.Hk3DispatchEfficiency;
 import com.sirin.hk3gtl.common.event.Hk3EventManager;
 import com.sirin.hk3gtl.common.util.Hk3HonkaiEnergyFormatter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -75,7 +79,8 @@ public class Hk3WorkableMultiblockMachine extends WorkableElectricMultiblockMach
     /** 高阶固定工况不经过第三方浮点超频；后续合并仍允许在真实供能预算内精确并行。 */
     @Override
     public GTRecipe fullModifyRecipe(GTRecipe recipe, OCParams params, OCResult result) {
-        if (Hk3RecipePower.marked(recipe)) return recipe.copy();
+        if (Hk3RecipePower.marked(recipe))
+            return getRecipeLogic() instanceof Hk3MultiRecipeLogic ? recipe.copy() : parallelRecipe(recipe.copy());
         return super.fullModifyRecipe(recipe, params, result);
     }
 
@@ -172,8 +177,11 @@ public class Hk3WorkableMultiblockMachine extends WorkableElectricMultiblockMach
     public UUID getProbabilityIdentity() { return probabilityIdentity; }
 
     /** 玩家电网 EU 特征：构造期挂载（MachineTrait 构造器自动 attachTraits），成型时被 GT 注入 EU IN 代理 */
-    @SuppressWarnings("unused")
     private final Hk3PlayerGridEnergyTrait playerGridEnergy;
+
+    public Hk3PlayerGridEnergyTrait getPlayerGridEnergy() {
+        return playerGridEnergy;
+    }
 
     /**
      * 构造函数：由 GT 机器注册系统反射调用，不要手动 new。
@@ -278,13 +286,27 @@ public class Hk3WorkableMultiblockMachine extends WorkableElectricMultiblockMach
             return null;
         }
 
-        var parallel = ParallelLogic.applyParallel(self(), modified, Integer.MAX_VALUE, false);
+        GTRecipe scaled = parallelRecipe(modified);
+        if (scaled != null && scaled != modified)
+            result.init(result.getEut(), modified.duration, scaled.parallels, params.getOcAmount());
+        return scaled;
+    }
+
+    private GTRecipe parallelRecipe(GTRecipe recipe) {
+        boolean consumesEU = Hk3RecipePower.cost(recipe).signum() > 0;
+        int limit = (int) Hk3IsolatedPower.parallel(getRecipeLogic(), recipe, Integer.MAX_VALUE);
+        if (limit == 0) return null;
+        GTRecipe materialRecipe = consumesEU ? Hk3RecipePower.withoutEU(recipe) : recipe;
+        var parallel = ParallelLogic.applyParallel(self(), materialRecipe, limit, false);
         int amount = parallel.getSecond();
-        if (amount <= 1) {
-            return modified;
+        if (amount <= 1) return recipe;
+        GTRecipe scaled = Hk3RecipeCalculationHelper.multipleRecipe(recipe, amount);
+        if (Hk3DualEnergyCosts.getMergedCost(recipe) == null) {
+            long cost = Hk3DualEnergyCosts.resolve(recipe.id, getDefinition().getId().getPath());
+            if (cost > 0) Hk3DualEnergyCosts.setMergedCost(scaled, BigInteger.valueOf(cost).multiply(BigInteger.valueOf(amount)));
         }
-        result.init(result.getEut(), modified.duration, amount, params.getOcAmount());
-        return parallel.getFirst();
+        scaled.parallels = amount;
+        return scaled;
     }
 
     /**
@@ -358,7 +380,24 @@ public class Hk3WorkableMultiblockMachine extends WorkableElectricMultiblockMach
 
     @Override
     public void addDisplayText(List<Component> textList) {
+        int first = textList.size();
         super.addDisplayText(textList);
+        var machineLines = textList.subList(first, textList.size());
+        if (playerGridEnergy.getHandlerIO() == IO.IN) {
+            machineLines.removeIf(line -> line.getContents() instanceof TranslatableContents text
+                    && text.getKey().equals("gtceu.multiblock.max_energy_per_tick"));
+        }
+        if (ownerUUID != null && getLevel() instanceof ServerLevel) {
+            machineLines.add(0, Component.translatable("hk3gtl.machine.player_grid.balance",
+                    Hk3HonkaiEnergyFormatter.formatFullGrouped(playerGridEnergy.getEnergyStoredBig())));
+            var logic = getRecipeLogic();
+            var recipe = logic.getLastRecipe();
+            if (logic.isWorking() && recipe != null && Hk3RecipePower.usesPlayerGrid(recipe, logic)) {
+                BigInteger cost = Hk3DispatchEfficiency.charge(this, Hk3RecipePower.cost(recipe));
+                if (cost.signum() > 0) machineLines.add(1, Component.translatable("hk3gtl.machine.player_grid.consumption",
+                        Hk3HonkaiEnergyFormatter.formatFullGrouped(cost)));
+            }
+        }
         if (enableMultiRecipe()) {
             textList.add(Component.translatable("hk3gtl.machine.unlimited_parallel_cross_recipe")
                     .withStyle(net.minecraft.ChatFormatting.AQUA));

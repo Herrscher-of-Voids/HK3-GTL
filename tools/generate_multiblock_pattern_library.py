@@ -93,34 +93,39 @@ def nbt_counts(path):
     return Counter(palette[int(block['state'])] for block in template['blocks'])
 
 
-def entries(resources):
+def wonders():
+    source = (PROJECT / 'src/main/java/com/sirin/hk3gtl/common/machine/wonder/Hk3WonderCatalog.java').read_text(encoding='utf-8')
+    return [(role.lower(), 'hk3gtl:' + controller) for role, controller in
+            re.findall(r'new Entry\("(W\d{2})", "([^"]+)"', source)]
+
+
+def entries(resources, cached=None, language_path=None, metadata=None):
     data = resources / 'data/hk3gtl'
-    language = json.loads((resources / 'assets/hk3gtl/lang/zh_cn.json').read_text(encoding='utf-8'))
+    language = json.loads((language_path or resources / 'assets/hk3gtl/lang/zh_cn.json').read_text(encoding='utf-8'))
     result = []
 
-    def add(key, controller, counts):
+    def add(key, controller, count):
+        counts = cached[key] if cached is not None else count()
         result.append(dict(key=key, controller=controller,
             title=language['block.' + controller.replace(':', '.')],
             materials=[dict(state=state, count=count) for state, count in sorted(counts.items())]))
 
-    metadata = sorted((data / 'compact_architecture').glob('*.json'))
+    if metadata is None:
+        metadata = sorted((data / 'compact_architecture').glob('*.json'))
     for path in metadata:
         entry = json.loads(path.read_text(encoding='utf-8'))
         key = path.stem
-        add(key, entry['machine'], blueprint_counts(data / 'structures/compact' / (key + '.bin.gz'),
+        add(key, entry['machine'], lambda: blueprint_counts(data / 'structures/compact' / (key + '.bin.gz'),
             entry['machine'], entry.get('layout_state_overrides')))
 
-    source = (PROJECT / 'src/main/java/com/sirin/hk3gtl/common/machine/wonder/Hk3WonderCatalog.java').read_text(encoding='utf-8')
-    for role, controller in re.findall(r'new Entry\("(W\d{2})", "([^"]+)"', source):
-        key = role.lower()
-        filename = {'W01': 'w01_hall', 'W02': 'w02_19c_a2', 'W03': 'w03_c9'}.get(role, key + '_candidate')
-        controller = 'hk3gtl:' + controller
-        add(key, controller, blueprint_counts(data / 'structures' / (filename + '.bin.gz'),
-                                             controller if role == 'W01' else None))
+    for key, controller in wonders():
+        filename = {'w01': 'w01_hall', 'w02': 'w02_19c_a2', 'w03': 'w03_c9'}.get(key, key + '_candidate')
+        add(key, controller, lambda: blueprint_counts(data / 'structures' / (filename + '.bin.gz'),
+                                                      controller if key == 'w01' else None))
 
-    add('hyperion', 'hk3gtl:hyperion_flagship', blueprint_counts(data / 'structures/hyperion_construction.bin.gz'))
-    add('ae_nexus', 'hk3gtl:ae_nexus', nbt_counts(data / 'structures/ae_nexus_a1.nbt'))
-    add('network_injector', 'hk3gtl:honkai_network_injector', Counter())
+    add('hyperion', 'hk3gtl:hyperion_flagship', lambda: blueprint_counts(data / 'structures/hyperion_construction.bin.gz'))
+    add('ae_nexus', 'hk3gtl:ae_nexus', lambda: nbt_counts(data / 'structures/ae_nexus_a1.nbt'))
+    add('network_injector', 'hk3gtl:honkai_network_injector', Counter)
     return result
 
 

@@ -20,6 +20,9 @@ import java.util.Map;
 @Mod.EventBusSubscriber(modid="hk3gtl")
 public final class Hk3EggFestivalActions {
     private static final String MOVEMENT = "festivalMovement";
+    private static volatile java.time.LocalDate cachedDay;
+    private static volatile java.time.ZoneId cachedZone;
+    private static volatile Map<String,String> cachedFacts = Map.of();
     private Hk3EggFestivalActions() {}
     public static boolean lantern(BlockState state) { return state.is(Blocks.LANTERN) || state.is(Blocks.SOUL_LANTERN); }
 
@@ -42,8 +45,11 @@ public final class Hk3EggFestivalActions {
         if (event.phase!=TickEvent.Phase.END || !(event.player instanceof ServerPlayer p)) return;
         if (unlocked(p,371) && unlocked(p,373) && unlocked(p,376)) return;
         if (!p.isAlive() || p.isSpectator()) { reset(p); return; }
-        var date=Hk3EggCalendar.now().toLocalDate();
-        var facts=Hk3LunarCalendar.facts(date,Hk3EggCalendar.zone());
+        var zone=Hk3EggCalendar.zone();
+        var date=java.time.LocalDate.now(zone);
+        Map<String,String> facts;
+        if(date.equals(cachedDay)&&zone.equals(cachedZone))facts=cachedFacts;
+        else{facts=Hk3LunarCalendar.facts(date,zone);cachedFacts=facts;cachedZone=zone;cachedDay=date;}
         var festival=facts.getOrDefault("lunar_festival","");
         if (festival.equals("lantern_festival") && !unlocked(p,371) && p.level().dimensionType().hasSkyLight()
                 && p.level().isNight() && p.getXRot()<-45 && p.level().canSeeSky(p.blockPosition().above()))
@@ -84,7 +90,7 @@ public final class Hk3EggFestivalActions {
     }
 
     private static boolean unlocked(ServerPlayer p,int id) { return Hk3NarrativeLog.isUnlocked(p,"E-EG-"+id); }
-    private static void reset(ServerPlayer p) { Hk3EggRuntime.state(p).remove(MOVEMENT); }
+    private static void reset(ServerPlayer p) { var s=Hk3EggRuntime.state(p); if(s.contains(MOVEMENT)) s.remove(MOVEMENT); }
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e) { if(e.getEntity() instanceof ServerPlayer p) reset(p); }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) { if(e.getEntity() instanceof ServerPlayer p) reset(p); }
     @SubscribeEvent public static void death(LivingDeathEvent e) { if(e.getEntity() instanceof ServerPlayer p) reset(p); }

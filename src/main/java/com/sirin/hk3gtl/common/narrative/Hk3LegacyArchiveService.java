@@ -98,7 +98,7 @@ public final class Hk3LegacyArchiveService {
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){if(e.getEntity() instanceof ServerPlayer p)ensure(p);}
     @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.PlayerTickEvent e){
         if(e.phase==net.minecraftforge.event.TickEvent.Phase.END&&e.player instanceof ServerPlayer p) {
-            var pending=ACTIVE.get(p.getUUID());if(pending!=null&&!pending.scope().equals(scope(p)))clear(p.getUUID());
+            if(!ACTIVE.isEmpty()){var pending=ACTIVE.get(p.getUUID());if(pending!=null&&!pending.scope().equals(scope(p)))clear(p.getUUID());}
             if(p.tickCount%100==0)ensure(p);
         }
     }

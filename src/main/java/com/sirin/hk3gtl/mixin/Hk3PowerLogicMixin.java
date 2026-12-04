@@ -100,12 +100,14 @@ public abstract class Hk3PowerLogicMixin implements Hk3PowerWork {
                     logic.setWaiting(Component.translatable("hk3gtl.machine.recipe_commit_failed"));
                     return;
                 }
-                GTRecipe tick = Hk3RecipePower.withoutEU(recipe);
-                if (!Hk3MaterialTick.run(hk3gtl$powerTick, tick, logic,
-                        () -> tick.handleTickRecipeIO(IO.IN, logic.machine, logic.getChanceCaches())
-                                && tick.handleTickRecipeIO(IO.OUT, logic.machine, logic.getChanceCaches()))) {
-                    logic.setWaiting(Component.translatable("hk3gtl.machine.recipe_commit_failed"));
-                    return;
+                if (Hk3RecipePower.hasNonEuTick(recipe)) {
+                    GTRecipe tick = Hk3RecipePower.withoutEU(recipe);
+                    if (!Hk3MaterialTick.run(hk3gtl$powerTick, tick, logic,
+                            () -> tick.handleTickRecipeIO(IO.IN, logic.machine, logic.getChanceCaches())
+                                    && tick.handleTickRecipeIO(IO.OUT, logic.machine, logic.getChanceCaches()))) {
+                        logic.setWaiting(Component.translatable("hk3gtl.machine.recipe_commit_failed"));
+                        return;
+                    }
                 }
                 logic.setStatus(RecipeLogic.Status.WORKING);
                 if (!logic.machine.onWorking()) { logic.interruptRecipe(); return; }

@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -36,12 +37,16 @@ final class Hk3ExactGraphPlanner<K, R> {
     private final Set<R> routeCycleRecipes = new LinkedHashSet<>();
     private boolean allowSeedCraft;
     private Set<K> probabilitySources = Set.of();
+    private Set<K> deferredStock = Set.of();
+    private Set<K> inferredChoices;
+    private Predicate<Result<K, R>> expandShortage = result -> false;
     private Map<K, BigInteger> quotedStock = Map.of();
     private OrderBudget seedRouteBudget;
 
     static final class Prepared<K, R> {
         private Graph<K, R> graph;
         private Layout<K, R> firstRoute;
+        private Set<K> inferredChoices;
     }
 
     private record Graph<K, R>(Map<K, List<Recipe<K, R>>> choices, Set<K> keys, int edges) {}
@@ -83,6 +88,7 @@ final class Hk3ExactGraphPlanner<K, R> {
     }
     private record Groups<R>(List<R> order, Map<R, List<R>> cycles, Map<R, List<R>> feedback) {}
     private record Layout<K, R>(Route<K, R> route, Groups<R> groups, List<K> branching) {}
+    private record Repair<K>(Map<K, Integer> decision, List<K> branches) {}
     private record Loss(BigInteger tail, BigInteger floor) {}
     private record Proof<K, R>(List<R> order, Map<K, BigInteger> seed, DetailedResult<K, R> startup) {}
     private static final class OrderBudget {
@@ -142,15 +148,20 @@ final class Hk3ExactGraphPlanner<K, R> {
     }
 
     DetailedResult<K, R> planCaptured(Map<K, List<Recipe<K, R>>> captured, Iterable<Recipe<K, R>> multiOutput,
-            int edgeCount, Set<K> probabilitySources, Prepared<K, R> prepared, boolean quoteProbability) {
+            int edgeCount, Set<K> probabilitySources, Set<K> deferredStock, Predicate<Result<K, R>> expandShortage,
+            Prepared<K, R> prepared, boolean quoteProbability) {
         this.probabilitySources = probabilitySources;
+        this.deferredStock = deferredStock;
+        this.expandShortage = expandShortage;
+        inferredChoices = prepared.inferredChoices == null ? new HashSet<>() : prepared.inferredChoices;
         allowSeedCraft = true;
         choices = captured;
         keys = captured.keySet();
         edges = edgeCount;
         var plan = search(false, prepared, () -> {
             if (prepared.graph != null) return;
-            indexByproducts(multiOutput, new LinkedHashMap<>());
+            indexByproducts(multiOutput, new LinkedHashMap<>(), true);
+            prepared.inferredChoices = inferredChoices;
             prepared.graph = new Graph<>(choices, keys, edges);
         });
         if (!quoteProbability || !incompleteProbabilityPlan(plan)) return plan;
@@ -182,57 +193,100 @@ final class Hk3ExactGraphPlanner<K, R> {
         try {
             prepare.run();
             Map<K, Integer> decision = new LinkedHashMap<>();
-            boolean first = true;
+            int focusLimit = search.maxRouteAttempts();
+            if (seedRouteBudget != null) focusLimit = Math.min(focusLimit, seedRouteBudget.left + 1);
+            boolean repairing = (inferredChoices != null || seedRouteBudget != null) && focusLimit >= 4;
+            Map<Map<K, Integer>, Set<K>> tried = repairing ? new HashMap<>() : Map.of();
+            int repairUntil = (attempts + focusLimit) / 2;
+            Repair<K> repair = null;
             DetailedResult<K, R> firstMissing = null, firstUnsupported = null, firstBudget = null, firstRejected = null;
             while (true) {
                 check();
-                attempts++;
+                boolean duplicate = !repairing && tried.containsKey(decision);
+                if (!duplicate) {
+                    if (seedRouteBudget != null && attempts > 0) seedRouteBudget.take();
+                    attempts++;
+                }
                 routeNeedsCycle = false;
                 routeCycleRecipes.clear();
-                var layout = first && prepared != null ? prepared.firstRoute : null;
+                boolean firstRoute = decision.isEmpty() && prepared != null;
+                var layout = firstRoute ? prepared.firstRoute : null;
                 List<K> branching = layout == null ? new ArrayList<>() : layout.branching();
-                DetailedResult<K, R> result;
+                DetailedResult<K, R> result = null;
                 Route<K, R> route = null;
                 try {
-                    if (layout == null) {
-                        route = select(decision, branching);
-                        var groups = groups(route);
-                        if (first && prepared != null) prepared.firstRoute = new Layout<>(route, groups, branching);
+                    route = layout == null ? select(decision, branching) : layout.route();
+                    if (!duplicate) {
+                        var groups = layout == null ? groups(route) : layout.groups();
+                        if (firstRoute && layout == null) prepared.firstRoute = new Layout<>(route, groups, branching);
                         result = solve(route, groups, keepAcyclicSteps);
-                    } else {
-                        route = layout.route();
-                        result = solve(route, layout.groups(), keepAcyclicSteps);
                     }
                 } catch (Halt failure) {
                     if (failure.status == Status.CANCELLED) throw failure;
-                    result = failed(failure.status, failure.getMessage());
+                    if (!duplicate) result = failed(failure.status, failure.getMessage());
                 }
-                first = false;
+                if (result == null) {
+                    if (advance(decision, branching, tried.get(decision))) continue;
+                    break;
+                }
                 if (result.result().successful()) {
                     boolean accepted = acceptance.test(result);
                     check();
                     if (accepted) return result;
                     result = failed(Status.REJECTED, "库存可行路线均未通过调用方接纳条件");
                 }
-                if (result.result().status() == Status.MISSING_INPUT && betterMissing(result, firstMissing)) firstMissing = result;
-                if (result.result().status() == Status.BUDGET_EXCEEDED && firstBudget == null) firstBudget = result;
+                if (result.result().status() == Status.MISSING_INPUT) {
+                    if (!Collections.disjoint(result.result().missing().keySet(), deferredStock)
+                            || !repairing && expandShortage.test(result.result())) return result;
+                    if (betterMissing(result, firstMissing)) {
+                        firstMissing = result;
+                        if (repairing && attempts < repairUntil)
+                            repair = new Repair<>(Map.copyOf(decision), repairBranches(result, route, branching));
+                    }
+                }
+                if (result.result().status() == Status.BUDGET_EXCEEDED && firstBudget == null) {
+                    firstBudget = result;
+                    if (repairing && repair == null && attempts < repairUntil)
+                        repair = new Repair<>(Map.copyOf(decision), repairBranches(result, route, branching));
+                }
                 if (result.result().status() == Status.UNSUPPORTED && firstUnsupported == null) firstUnsupported = result;
                 if (result.result().status() == Status.REJECTED && firstRejected == null) firstRejected = result;
-                var unused = result.result().status() == Status.MISSING_INPUT && !result.result().leafDemand().isEmpty()
-                        ? result.result().batches().keySet() : null;
-                if (!advance(decision, branching, route, unused)) {
-                    if (firstBudget != null) return budgetPreview(firstMissing == null ? firstBudget : firstMissing,
-                            firstBudget.result().reason());
-                    var chosen = firstRejected != null ? (firstUnsupported == null ? firstRejected : firstUnsupported)
-                            : (firstMissing == null ? firstUnsupported : firstMissing);
-                    return new DetailedResult<>(chosen.result(), chosen.execution(), chosen.seedRequired(),
-                            chosen.orderedExecutionRequired(), attempts, chosen.cycleRecipes());
+                Set<K> inactive = Set.of();
+                if (result.result().status() == Status.MISSING_INPUT && !result.result().leafDemand().isEmpty()) {
+                    inactive = new HashSet<>();
+                    var batches = result.result().batches();
+                    for (K key : branching) {
+                        R producer = route.producer().get(key);
+                        if (producer == null || !batches.containsKey(producer)) inactive.add(key);
+                    }
                 }
-                if (seedRouteBudget != null) seedRouteBudget.take();
+                if (repairing) {
+                    tried.put(Map.copyOf(decision), inactive);
+                    var next = repair != null && attempts < repairUntil ? nextRepair(repair, tried) : null;
+                    if (next != null) {
+                        decision = next;
+                        continue;
+                    }
+                    if (firstMissing != null && expandShortage.test(firstMissing.result())) return withAttempts(firstMissing);
+                    repairing = false;
+                    decision.clear();
+                    if (attempts < search.maxRouteAttempts()) continue;
+                }
+                if (!advance(decision, branching, inactive)) break;
                 if (attempts >= search.maxRouteAttempts())
                     return budgetPreview(firstMissing == null ? result : firstMissing, "候选路线搜索已达上限");
             }
+            if (firstBudget != null) return budgetPreview(firstMissing == null ? firstBudget : firstMissing,
+                    firstBudget.result().reason());
+            var chosen = firstRejected != null ? (firstUnsupported == null ? firstRejected : firstUnsupported)
+                    : (firstMissing == null ? firstUnsupported : firstMissing);
+            return withAttempts(chosen);
         } catch (Halt failure) { return failed(failure.status, failure.getMessage()); }
+    }
+
+    private DetailedResult<K, R> withAttempts(DetailedResult<K, R> plan) {
+        return new DetailedResult<>(plan.result(), plan.execution(), plan.seedRequired(),
+                plan.orderedExecutionRequired(), attempts, plan.cycleRecipes());
     }
 
     private DetailedResult<K, R> budgetPreview(DetailedResult<K, R> preview, String reason) {
@@ -244,7 +298,8 @@ final class Hk3ExactGraphPlanner<K, R> {
 
     private boolean incompleteProbabilityPlan(DetailedResult<K, R> plan) {
         return plan.result().status() == Status.MISSING_INPUT && plan.orderedExecutionRequired()
-                && plan.result().leafDemand().isEmpty() && probabilityCanSupply(plan);
+                && plan.result().leafDemand().isEmpty() && probabilityCanSupply(plan)
+                && Collections.disjoint(plan.result().missing().keySet(), deferredStock);
     }
 
     private boolean betterMissing(DetailedResult<K, R> candidate, DetailedResult<K, R> current) {
@@ -253,7 +308,64 @@ final class Hk3ExactGraphPlanner<K, R> {
         if (candidateProbability != currentProbability) return candidateProbability;
         if (candidate.result().leafDemand().isEmpty() != current.result().leafDemand().isEmpty())
             return !candidate.result().leafDemand().isEmpty();
-        return !candidate.result().batches().isEmpty() && current.result().batches().isEmpty();
+        boolean hasBatches = !candidate.result().batches().isEmpty();
+        if (hasBatches != !current.result().batches().isEmpty()) return hasBatches;
+        if (inferredChoices == null) return false;
+        var needs = candidate.result().missing();
+        var previous = current.result().missing();
+        if (needs.size() != previous.size()) return needs.size() < previous.size();
+        if (needs.keySet().equals(previous.keySet())) {
+            boolean smaller = false, larger = false;
+            for (var shortage : needs.entrySet()) {
+                int comparison = shortage.getValue().compareTo(previous.get(shortage.getKey()));
+                smaller |= comparison < 0;
+                larger |= comparison > 0;
+                if (smaller && larger) break;
+            }
+            if (smaller != larger) return smaller;
+        }
+        return candidate.result().logicalBytes().compareTo(current.result().logicalBytes()) < 0;
+    }
+
+    private List<K> repairBranches(DetailedResult<K, R> failed, Route<K, R> route, List<K> branching) {
+        if (branching.isEmpty()) return List.of();
+        var branchKeys = new HashSet<>(branching);
+        var result = failed.result();
+        var cycles = new HashSet<>(failed.cycleRecipes());
+        Map<K, List<Recipe<K, R>>> consumers = new java.util.HashMap<>();
+        for (var recipe : route.recipes().values()) {
+            if (!result.batches().containsKey(recipe.id()) && !cycles.contains(recipe.id())) continue;
+            for (K input : recipe.inputs().keySet()) consumers.computeIfAbsent(input, key -> new ArrayList<>()).add(recipe);
+        }
+        var pending = new ArrayDeque<>(result.missing().keySet());
+        var seen = new HashSet<>(result.missing().keySet());
+        for (R id : failed.cycleRecipes()) {
+            var recipe = route.recipes().get(id);
+            for (K output : recipe.outputs().keySet())
+                if (recipe.produces(output) && seen.add(output)) pending.addLast(output);
+        }
+        List<K> related = new ArrayList<>();
+        while (!pending.isEmpty()) {
+            check();
+            K key = pending.removeFirst();
+            if (branchKeys.contains(key)) related.add(key);
+            for (var recipe : consumers.getOrDefault(key, List.of())) for (K output : recipe.outputs().keySet())
+                if (recipe.id().equals(route.producer().get(output)) && seen.add(output)) pending.addLast(output);
+        }
+        return related;
+    }
+
+    private Map<K, Integer> nextRepair(Repair<K> repair, Map<Map<K, Integer>, Set<K>> tried) {
+        for (int index = 0, limit = 1; index < limit; index++) for (K key : repair.branches()) {
+            int count = pathCount(key, candidates(key).size());
+            limit = Math.max(limit, count);
+            if (index >= count || index == repair.decision().getOrDefault(key, 0)) continue;
+            var next = new LinkedHashMap<>(repair.decision());
+            if (index == 0) next.remove(key);
+            else next.put(key, index);
+            if (!tried.containsKey(next)) return next;
+        }
+        return null;
     }
 
     private boolean probabilityCanSupply(DetailedResult<K, R> plan) {
@@ -299,22 +411,24 @@ final class Hk3ExactGraphPlanner<K, R> {
                 for (K input : recipe.inputs().keySet()) if (queued.add(input)) pending.addLast(input);
             }
         }
-        indexByproducts(definitions.values(), indexedIds);
+        indexByproducts(definitions.values(), indexedIds, false);
     }
 
     // 部分 AE 索引只登记主产物；保留原候选顺序，再补副产物。
-    private void indexByproducts(Iterable<Recipe<K, R>> recipes, Map<K, Set<R>> indexedIds) {
+    private void indexByproducts(Iterable<Recipe<K, R>> recipes, Map<K, Set<R>> indexedIds, boolean captured) {
         for (var recipe : recipes) {
             check();
             if (recipe.outputs().size() == 1) continue;
             for (K output : recipe.outputs().keySet()) {
                 if (!recipe.produces(output)) continue;
                 var candidates = choices.get(output);
+                if (captured && candidates == null) continue;
                 if (candidates == null || candidates.isEmpty()) {
                     List<Recipe<K, R>> first = new ArrayList<>(1);
                     first.add(recipe);
                     choices.put(output, first);
-                    if (keys.size() > limits.maxNodes()) throw budget("目标闭包资源数超过图预算");
+                    if (captured) inferredChoices.add(output);
+                    if (!captured && keys.size() > limits.maxNodes()) throw budget("目标闭包资源数超过图预算");
                     continue;
                 }
                 if (candidates.get(0).id().equals(recipe.id())) continue;
@@ -332,6 +446,11 @@ final class Hk3ExactGraphPlanner<K, R> {
         return seedRouteBudget == null ? choices.getOrDefault(key, List.of()) : choices.computeIfAbsent(key, lookup);
     }
 
+    private boolean hasIndexedRoute(K key) {
+        return inferredChoices != null && !inferredChoices.contains(key)
+                && !choices.getOrDefault(key, List.of()).isEmpty();
+    }
+
     private Route<K, R> select(Map<K, Integer> decision, List<K> branching) {
         Map<R, Recipe<K, R>> selected = new LinkedHashMap<>();
         Map<K, R> producer = new LinkedHashMap<>();
@@ -342,7 +461,9 @@ final class Hk3ExactGraphPlanner<K, R> {
         while (!pending.isEmpty()) {
             check();
             K key = pending.removeFirst();
-            if (producer.containsKey(key) || infinite.contains(key) && !targets.containsKey(key)) continue;
+            if (infinite.contains(key) && !targets.containsKey(key)) continue;
+            R incumbent = producer.get(key);
+            if (incumbent != null && !hasIndexedRoute(key)) continue;
             var candidates = candidates(key);
             if (candidates.isEmpty()) continue;
             int paths = pathCount(key, candidates.size());
@@ -350,14 +471,17 @@ final class Hk3ExactGraphPlanner<K, R> {
             int index = decision.getOrDefault(key, 0);
             if (index == candidates.size()) continue;
             var recipe = candidates.get(index);
+            if (incumbent != null) producer.put(key, recipe.id());
             if (selected.putIfAbsent(recipe.id(), recipe) != null) continue;
             for (K output : recipe.outputs().keySet()) {
                 if (!recipe.produces(output)) {
                     hasReturns = true;
                     continue;
                 }
+                if (deferredStock.contains(output) && !recipe.inputs().containsKey(output)) continue;
                 R previous = producer.putIfAbsent(output, recipe.id());
-                if (previous != null) otherProducers.computeIfAbsent(output, k -> new ArrayList<>()).add(recipe.id());
+                if (previous != null && !previous.equals(recipe.id()) && !hasIndexedRoute(output))
+                    otherProducers.computeIfAbsent(output, k -> new ArrayList<>()).add(recipe.id());
             }
             for (K input : recipe.inputs().keySet()) if (queued.add(input)) pending.addLast(input);
         }
@@ -370,13 +494,13 @@ final class Hk3ExactGraphPlanner<K, R> {
         return probabilitySources.contains(key) && !targets.containsKey(key) ? recipes + 1 : recipes;
     }
 
-    private boolean advance(Map<K, Integer> decision, List<K> branching, Route<K, R> route, Set<R> usedRecipes) {
+    private boolean advance(Map<K, Integer> decision, List<K> branching, Set<K> inactive) {
         for (int index = branching.size() - 1; index >= 0; index--) {
             K key = branching.get(index);
             var candidates = choices.get(key);
             int next = decision.getOrDefault(key, 0) + 1;
             // 没有开工的单产物样板，换成另一张单产物样板也不会补上当前缺口。
-            if (usedRecipes != null && !usedRecipes.contains(route.producer().get(key))
+            if (inactive.contains(key)
                     && candidates.stream().allMatch(recipe -> recipe.outputs().size() == 1)) continue;
             if (next < pathCount(key, candidates.size())) {
                 decision.put(key, next);
@@ -397,7 +521,7 @@ final class Hk3ExactGraphPlanner<K, R> {
             if (Collections.disjoint(recipe.inputs().keySet(), recipe.outputs().keySet())) {
                 var count = ceil(target.getValue(), recipe.outputs().get(target.getKey()));
                 if (recipe.inputs().entrySet().stream().allMatch(input -> {
-                    var needed = input.getValue().multiply(count);
+                    var needed = recipe.inputNeeded(input, count, false);
                     return available(input.getKey(), needed).equals(needed);
                 })) {
                     Map<K, R> producer = new java.util.HashMap<>();
@@ -410,6 +534,7 @@ final class Hk3ExactGraphPlanner<K, R> {
         if (seedRouteBudget != null && hasCycles) throw unsupported("制种路线包含循环");
         boolean keepSteps = keepAcyclicSteps || hasCycles || route.hasReturns();
         Map<K, BigInteger> demand = new LinkedHashMap<>(targets), stock = new LinkedHashMap<>();
+        Map<K, BigInteger> templates = new LinkedHashMap<>();
         Map<K, BigInteger> seeds = new LinkedHashMap<>(), surplus = new LinkedHashMap<>();
         Map<R, BigInteger> batches = new LinkedHashMap<>();
         List<Step<R>> execution = keepSteps ? new ArrayList<>() : List.of();
@@ -430,9 +555,10 @@ final class Hk3ExactGraphPlanner<K, R> {
                     inputs.addAll(recipe.inputs().keySet());
                     for (K key : recipe.outputs().keySet()) if (recipe.produces(key)) outputs.add(key);
                 }
-                if (!route.otherProducers().isEmpty()) {
+                if (inferredChoices != null || !route.otherProducers().isEmpty()) {
                     Set<R> members = new HashSet<>(group);
-                    outputs.removeIf(key -> !members.contains(route.producer().get(key)) && !inputs.contains(key));
+                    outputs.removeIf(key -> !members.contains(route.producer().get(key))
+                            && (!inputs.contains(key) || hasIndexedRoute(key) || deferredStock.contains(key)));
                 }
                 for (R member : group) {
                     var recipe = route.recipes().get(member);
@@ -546,11 +672,17 @@ final class Hk3ExactGraphPlanner<K, R> {
                 bytes = bytes.add(recipe.logicalBytesPerBatch().multiply(rounds));
                 for (var input : recipe.inputs().entrySet())
                     if ((!cyclic || !outputs.contains(input.getKey())) && !returns.contains(input.getKey()))
-                        demand.merge(input.getKey(), input.getValue().multiply(rounds), BigInteger::add);
-                if (!route.otherProducers().isEmpty()) for (var output : recipe.outputs().entrySet()) {
+                        recipe.addDemand(demand, templates, input, rounds, cyclic);
+                if (route.otherProducers().isEmpty() && (inferredChoices == null || recipe.outputs().size() == 1)) continue;
+                for (var output : recipe.outputs().entrySet()) {
                     K key = output.getKey();
                     if (returns.contains(key) || (cyclic ? outputs.contains(key) : id.equals(route.producer().get(key)))) continue;
                     var produced = output.getValue().multiply(rounds);
+                    // 副产物的余量不替代独立生产路线或现有库存。
+                    if (hasIndexedRoute(key) || deferredStock.contains(key)) {
+                        add(surplus, key, produced);
+                        continue;
+                    }
                     var used = produced.min(demand.getOrDefault(key, ZERO));
                     if (used.signum() > 0) demand.compute(key, (k, needed) -> needed.equals(used) ? null : needed.subtract(used));
                     add(surplus, key, produced.subtract(used));
@@ -774,16 +906,21 @@ final class Hk3ExactGraphPlanner<K, R> {
         });
         var changes = new ArrayDeque<SeedChange<K>>();
         var order = new ArrayList<R>(length);
+        var triedSeeds = new HashSet<Map<K, BigInteger>>();
+        int reserve = stockOnly ? (budget.left + 1) / 2 : 0;
         Proof<K, R> awaitingSupply = null;
         while (true) {
             check();
             int depth = order.size();
             if (depth == length) {
-                var startup = extra.isEmpty() ? null : seedPlan(extra, route, internal, budget);
-                if (extra.isEmpty() || startup != null && startup.result().successful())
-                    return new Proof<>(order, requiredStock(order, route.recipes(), internal, losses), startup);
-                if (startup != null && awaitingSupply == null)
-                    awaitingSupply = new Proof<>(List.of(), requiredStock(order, route.recipes(), internal, losses), startup);
+                if (extra.isEmpty()) return new Proof<>(order, requiredStock(order, route.recipes(), internal, losses), null);
+                if (!stockOnly && triedSeeds.add(Map.copyOf(extra))) {
+                    var startup = seedPlan(extra, route, internal, budget);
+                    if (startup != null && startup.result().successful())
+                        return new Proof<>(order, requiredStock(order, route.recipes(), internal, losses), startup);
+                    if (startup != null && awaitingSupply == null)
+                        awaitingSupply = new Proof<>(List.of(), requiredStock(order, route.recipes(), internal, losses), startup);
+                }
             }
             int end = allowSeedCraft && !stockOnly ? size * 2 : size;
             while (depth < length && next[depth] < end) {
@@ -795,7 +932,7 @@ final class Hk3ExactGraphPlanner<K, R> {
                 boolean needsSeed = !ready(recipe, internal, balance, extra);
                 if (needsSeed != craft) continue;
                 if (tried[depth]) {
-                    if (stockOnly && budget.left == 0) return null;
+                    if (stockOnly && budget.left == reserve) return null;
                     budget.take();
                 }
                 tried[depth] = true;

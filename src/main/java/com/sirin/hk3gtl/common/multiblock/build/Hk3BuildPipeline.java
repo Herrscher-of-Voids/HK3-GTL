@@ -9,7 +9,7 @@ final class Hk3BuildPipeline<T> implements AutoCloseable {
     static final int BATCH_SIZE = 2048;
     static final int WORKER_COUNT = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
     private static final ExecutorService WORKERS = new ThreadPoolExecutor(WORKER_COUNT, WORKER_COUNT,
-            30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(WORKER_COUNT * 2), task -> {
+            30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(Math.max(16, WORKER_COUNT * 4)), task -> {
                 Thread thread = new Thread(task, "hk3gtl-build-batch");
                 thread.setDaemon(true); thread.setPriority(Thread.NORM_PRIORITY - 1); return thread;
             }, new ThreadPoolExecutor.AbortPolicy());
@@ -21,7 +21,7 @@ final class Hk3BuildPipeline<T> implements AutoCloseable {
     private Object[] current;
     private boolean closed;
 
-    Hk3BuildPipeline(int size, IntFunction<T> read) { this(size, read, WORKERS, WORKER_COUNT + 1); }
+    Hk3BuildPipeline(int size, IntFunction<T> read) { this(size, read, WORKERS, Math.max(8, WORKER_COUNT * 2)); }
     Hk3BuildPipeline(int size, IntFunction<T> read, ExecutorService workers, int window) {
         if (size < 1 || window < 1) throw new IllegalArgumentException("并行批次数或实体数量无效");
         this.size=size; this.read=read; this.workers=workers; this.window=window;

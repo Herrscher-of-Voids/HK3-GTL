@@ -13,10 +13,10 @@
     {
       "id": "4B5599133D72B718",
       "title": "MAX之后",
-      "subtitle": "先把那道异常找出来",
+      "subtitle": "先接通跨界通信",
       "description": [
-        "MAX的工厂还在运转，奥托寄来的空气观测资料里，却多了一道解释不了的读数。",
-        "先把采样和测量设备做好。拿到真实样本后，再用实验和研究一步步弄清楚它。"
+        "到达 MAX 后，先拿到个人通讯终端，读完奥托的首信，再制作采样设备。",
+        "奥托在信里附上了空气观测资料。先看看那道异常，再动手找样本。"
       ],
       "tasks": [
         {
@@ -30,7 +30,7 @@
       ],
       "dependencies": [],
       "icon": "minecraft:book",
-      "x": 0,
+      "x": -8,
       "y": 4,
       "rewards": [
         {
@@ -96,11 +96,99 @@
       ]
     },
     {
+      "id": "4B513DF0FBF2683B",
+      "title": "个人通讯终端",
+      "subtitle": "把三个模组装成一部终端",
+      "description": [
+        "做齐触控光学面板、双工通信互连模组和低压隔离供电模组，用超时空装配线在 MAX 工况下总装。完整投入见 JEI 的 PH04 配方。",
+        "如果你已经有个人通讯终端，把它放进背包即可。给终端充电，拿在手上右键打开。"
+      ],
+      "tasks": [
+        {
+          "id": "4B5DF92470253E7E",
+          "type": "item",
+          "item": "hk3gtl:personal_phone",
+          "count": 1,
+          "consume_items": false
+        }
+      ],
+      "dependencies": [
+        "4B5599133D72B718"
+      ],
+      "icon": "hk3gtl:personal_phone",
+      "x": -4,
+      "y": 0
+    },
+    {
+      "id": "4B55BDE780E69245",
+      "title": "手机的三套组件",
+      "subtitle": "显示、通信与隔离供电",
+      "description": [
+        "把触控光学面板、双工通信互连模组和低压隔离供电模组分别做好。三套组件都用原包MAX及以前的材料制造。"
+      ],
+      "tasks": [
+        {
+          "id": "4B5B2E71FF105FEE",
+          "type": "item",
+          "item": "hk3gtl:phone_optical_touch_panel",
+          "count": 1,
+          "consume_items": false
+        },
+        {
+          "id": "4B5380A55BB50CFE",
+          "type": "item",
+          "item": "hk3gtl:phone_duplex_interconnect_module",
+          "count": 1,
+          "consume_items": false
+        },
+        {
+          "id": "4B52362CECE0FCA6",
+          "type": "item",
+          "item": "hk3gtl:phone_isolated_lv_power_module",
+          "count": 1,
+          "consume_items": false
+        }
+      ],
+      "dependencies": [
+        "4B5599133D72B718"
+      ],
+      "icon": "hk3gtl:phone_optical_touch_panel",
+      "x": -4,
+      "y": 4
+    },
+    {
+      "id": "4B579EC2D054E8A1",
+      "title": "阅读奥托的首信",
+      "subtitle": "查看空气观测资料",
+      "description": [
+        "把任一种 MAX 级电路放进角色背包。若电路在 AE 里，先取出来，等几秒让系统投递来信。",
+        "打开个人通讯终端的消息中心，点开「奥托的首信」，翻到末页。读完后任务自动完成，接受或拒绝合作由你决定。"
+      ],
+      "tasks": [
+        {
+          "id": "4B5A102F6C83D9E2",
+          "type": "custom",
+          "title": "阅读奥托的首信",
+          "tags": [
+            "hk3gtl_quest_otto_first_contact_read"
+          ]
+        }
+      ],
+      "dependencies": [
+        "4B513DF0FBF2683B"
+      ],
+      "icon": "minecraft:writable_book",
+      "x": 0,
+      "y": 0
+    },
+    {
       "id": "4B51A5DD7757E7FA",
       "title": "采样与测量组件",
-      "subtitle": "先把仪器做出来",
+      "subtitle": "用 MAX 工况制作首批采样设备",
       "description": [
-        "先做低温采样腔和差分测量组件。采样腔负责留下样本，差分测量组件负责比较读数，探测器和前几座设施都要用到它们。"
+        "低温采样腔：在精密组装机里跑 HBV:R01，实际需要 MAX 供电，不用 HBV 设备，也不需要编程电路。",
+        "按 JEI 备齐四种流体。氦和三种熔融材料必须同时供给；用普通组装机跑不了这条配方。",
+        "差分测量组件：改用超时空装配线跑 HBV:R02，同样使用 MAX 供电。两件成品都放进背包，任务读取成品，不检查制造方式。"
       ],
       "tasks": [
         {
@@ -119,7 +207,7 @@
         }
       ],
       "dependencies": [
-        "4B5599133D72B718"
+        "4B579EC2D054E8A1"
       ],
       "icon": "hk3gtl:cryogenic_sampling_chamber",
       "x": 4,
@@ -749,64 +837,6 @@
       "icon": "hk3gtl:voltage_machine_casing_hbv",
       "x": 4,
       "y": 16
-    },
-    {
-      "id": "4B55BDE780E69245",
-      "title": "手机的三套组件",
-      "subtitle": "显示、通信与隔离供电",
-      "description": [
-        "把触控光学面板、双工通信互连模组和低压隔离供电模组分别做好。三套组件都用原包MAX及以前的材料制造。"
-      ],
-      "tasks": [
-        {
-          "id": "4B5B2E71FF105FEE",
-          "type": "item",
-          "item": "hk3gtl:phone_optical_touch_panel",
-          "count": 1,
-          "consume_items": false
-        },
-        {
-          "id": "4B5380A55BB50CFE",
-          "type": "item",
-          "item": "hk3gtl:phone_duplex_interconnect_module",
-          "count": 1,
-          "consume_items": false
-        },
-        {
-          "id": "4B52362CECE0FCA6",
-          "type": "item",
-          "item": "hk3gtl:phone_isolated_lv_power_module",
-          "count": 1,
-          "consume_items": false
-        }
-      ],
-      "dependencies": [],
-      "icon": "hk3gtl:phone_optical_touch_panel",
-      "x": 0,
-      "y": 28
-    },
-    {
-      "id": "4B513DF0FBF2683B",
-      "title": "HK3GTL手机",
-      "subtitle": "把三个模组装成一部终端",
-      "description": [
-        "完成手机总装。无线终端与MAX器件仍按完整配方投入，组件里的器件也各自保留用途。"
-      ],
-      "tasks": [
-        {
-          "id": "4B5DF92470253E7E",
-          "type": "item",
-          "item": "hk3gtl:personal_phone",
-          "count": 1,
-          "consume_items": false
-        }
-      ],
-      "dependencies": [
-        "4B55BDE780E69245"
-      ],
-      "icon": "hk3gtl:personal_phone",
-      "x": 4,
-      "y": 28
     },
     {
       "id": "4B54B1712D2ED530",

@@ -22,7 +22,7 @@ public final class Hk3EggLifeEvents {
                 &&rocket.getOwner() instanceof ServerPlayer)FIREWORKS.add(e);
     }
     @SubscribeEvent public static void fireworks(TickEvent.ServerTickEvent e){
-        if(e.phase!=TickEvent.Phase.END)return;
+        if(e.phase!=TickEvent.Phase.END||FIREWORKS.isEmpty())return;
         var it=FIREWORKS.iterator();
         while(it.hasNext()){
             var joined=it.next();if(joined.getLevel().getServer()!=e.getServer())continue;it.remove();
@@ -48,13 +48,16 @@ public final class Hk3EggLifeEvents {
         }
     }
     @SubscribeEvent public static void tick(TickEvent.PlayerTickEvent e){
-        if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;var s=Hk3EggRuntime.state(p);long now=p.server.overworld().getGameTime();
-        var spawn=SPAWN.remove(p.getUUID());
+        if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p))return;
+        long now=p.server.overworld().getGameTime();
+        if(SPAWN.isEmpty()&&SHIELD.isEmpty()&&now%20!=0)return;
+        var s=Hk3EggRuntime.state(p);
+        var spawn=SPAWN.isEmpty()?null:SPAWN.remove(p.getUUID());
         if(spawn!=null&&!spawn.isCanceled()&&spawn.getSpawnLevel().equals(p.getRespawnDimension())&&spawn.getNewSpawn().equals(p.getRespawnPosition())){
             var level=p.server.getLevel(spawn.getSpawnLevel());var at=spawn.getNewSpawn();
             if(level!=null&&level.hasChunkAt(at)&&level.getBlockState(at).getBlock() instanceof BedBlock)s.putLong("bedSpawnSetAt",now);
         }
-        var block=SHIELD.remove(p.getUUID());
+        var block=SHIELD.isEmpty()?null:SHIELD.remove(p.getUUID());
         if(block!=null&&!block.isCanceled()&&block.getBlockedDamage()>0){
             s.putLong("shieldBlockedAt",now);
             if(block.getDamageSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow&&block.getDamageSource().getEntity() instanceof net.minecraft.world.entity.monster.AbstractSkeleton enemy){

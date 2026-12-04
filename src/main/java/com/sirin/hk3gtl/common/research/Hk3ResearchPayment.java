@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.event.server.ServerStartingEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -23,14 +24,24 @@ import java.util.function.BooleanSupplier;
 public final class Hk3ResearchPayment {
     private Hk3ResearchPayment() {}
     private static final ThreadLocal<Boolean> ACTIVE = ThreadLocal.withInitial(() -> false);
+    private static MinecraftServer RECOVERED;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void starting(ServerStartingEvent event) { Hk3ResearchData.get(event.getServer()); }
 
+    @SubscribeEvent
+    public static void stopped(ServerStoppedEvent event) {
+        if (RECOVERED == event.getServer()) RECOVERED = null;
+    }
+
     static CompoundTag recover(MinecraftServer server) {
         if (!server.isSameThread()) throw new IllegalStateException("研究支付必须运行在服务器主线程");
-        if (ACTIVE.get()) return null;
-        try { return Hk3ResearchPaymentJournal.recover(server.getWorldPath(LevelResource.ROOT)); }
+        if (ACTIVE.get() || RECOVERED == server) return null;
+        try {
+            CompoundTag record = Hk3ResearchPaymentJournal.recover(server.getWorldPath(LevelResource.ROOT));
+            if (record == null) RECOVERED = server;
+            return record;
+        }
         catch (IOException | RuntimeException failure) {
             server.halt(false);
             throw new IllegalStateException("研究支付日志恢复失败，已阻断服务器运行并保留原日志", failure);
@@ -43,6 +54,7 @@ public final class Hk3ResearchPayment {
             data.restore(record.getCompound("Ledger"));
             restorePlayer(server, record);
             Hk3ResearchPaymentJournal.finish(server.getWorldPath(LevelResource.ROOT));
+            RECOVERED = server;
         } catch (IOException | RuntimeException failure) {
             server.halt(false);
             throw new IllegalStateException("研究支付缓存恢复失败，保留日志等待重启", failure);
@@ -80,10 +92,12 @@ public final class Hk3ResearchPayment {
             }
             CompoundTag afterPlayer = player.saveWithoutId(new CompoundTag());
             afterPlayer.putInt("DataVersion", SharedConstants.getCurrentVersion().getDataVersion().getVersion());
+            RECOVERED = null;
             Hk3ResearchPaymentJournal.prepare(root, player.getUUID(), data.save(new CompoundTag()), afterPlayer);
             decided = true;
             restorePlayer(server, Hk3ResearchPaymentJournal.recover(root));
             Hk3ResearchPaymentJournal.finish(root);
+            RECOVERED = server;
             player.inventoryMenu.broadcastChanges();
             return true;
         } catch (IOException | RuntimeException failure) {

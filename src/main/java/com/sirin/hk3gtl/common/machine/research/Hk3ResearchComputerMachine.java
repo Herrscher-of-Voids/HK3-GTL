@@ -44,6 +44,11 @@ public final class Hk3ResearchComputerMachine extends TieredEnergyMachine implem
     @Persisted private UUID owner;
     @Persisted private final ItemStackTransfer circuit;
     private Hk3EnergyTick computerRefund;
+    private static final long MAX_EU_COST = Hk3Values.VA_LONG[GTValues.MAX];
+    private static final BigInteger MAX_COST = BigInteger.valueOf(MAX_EU_COST);
+    private int cachedCircuitLevel = -2;
+    private String facilityKey;
+    private List<Hk3PortPayment.Port> cachedPorts;
     private static final String[] CIRCUITS = {"hbv", "hcv", "hrv", "hdv",
             "qsv", "qcv", "qev", "qav", "imv", "icv",
             "irv", "iwv", "wfv", "wsv", "civ", "cev"};
@@ -58,7 +63,10 @@ public final class Hk3ResearchComputerMachine extends TieredEnergyMachine implem
             @Override public int getSlotLimit(int slot) { return 1; }
         };
         circuit.setFilter(stack -> !stack.isEmpty() && circuitLevel(stack.copyWithCount(1)) >= 0);
-        circuit.setOnContentsChanged(this::markDirty);
+        circuit.setOnContentsChanged(() -> {
+            cachedCircuitLevel = circuitLevel(circuit.getStackInSlot(0));
+            markDirty();
+        });
     }
 
     /** 继承GT能源存档并追加所有者与电路槽；不另写重复的BE存档钩子。 / Extend GT managed persistence for owner and inventory. */
@@ -66,6 +74,9 @@ public final class Hk3ResearchComputerMachine extends TieredEnergyMachine implem
 
     @Override public void onLoad() {
         super.onLoad();
+        cachedCircuitLevel = circuitLevel(circuit.getStackInSlot(0));
+        facilityKey = null;
+        cachedPorts = null;
         if (!isRemote()) subscribeServerTick(this::producePoints);
     }
 
@@ -96,7 +107,10 @@ public final class Hk3ResearchComputerMachine extends TieredEnergyMachine implem
                 : getLevel().getServer().getPlayerList().getPlayer(owner);
     }
 
-    private String facility() { return getLevel().dimension().location() + "@" + getPos().asLong(); }
+    private String facility() {
+        if (facilityKey == null) facilityKey = getLevel().dimension().location() + "@" + getPos().asLong();
+        return facilityKey;
+    }
 
     private void producePoints() {
         if (!com.sirin.hk3gtl.common.config.Hk3ResearchSettings.enabled()) return;
@@ -108,15 +122,16 @@ public final class Hk3ResearchComputerMachine extends TieredEnergyMachine implem
             computerRefund = null;
         }
         var server = getLevel().getServer();
-        int level = circuitLevel(circuit.getStackInSlot(0));
+        int level = cachedCircuitLevel < -1 ? (cachedCircuitLevel = circuitLevel(circuit.getStackInSlot(0))) : cachedCircuitLevel;
         if (level < 0) return;
-        var cost = BigInteger.valueOf(Hk3Values.VA_LONG[GTValues.MAX]);
+        if (energyContainer.getEnergyStored() < MAX_EU_COST) return;
+        var ports = cachedPorts != null ? cachedPorts : (cachedPorts = List.of(Hk3PowerPorts.of(energyContainer)));
         var payment = Hk3RefundJournal.open(this);
         boolean advanced = false;
         try {
             advanced = Hk3ResearchData.get(server).tickComputer(owner, facility(),
                     server.overworld().getGameTime(), level, true,
-                    () -> Hk3PortPayment.pay(List.of(Hk3PowerPorts.of(energyContainer)), cost, payment));
+                    () -> Hk3PortPayment.pay(ports, MAX_COST, payment));
         } finally {
             if (!payment.finish(advanced)) computerRefund = payment;
         }

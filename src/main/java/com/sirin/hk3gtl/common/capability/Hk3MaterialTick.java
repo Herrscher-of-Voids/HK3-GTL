@@ -25,9 +25,18 @@ import java.util.function.Supplier;
 public final class Hk3MaterialTick {
     private record Work(Hk3EnergyTick ticket, GTRecipe recipe, RecipeLogic logic) {}
     private static final ThreadLocal<Work> CURRENT = new ThreadLocal<>();
+    private static volatile int ACTIVE;
     private Hk3MaterialTick() {}
 
+    public static boolean isActive() {
+        return ACTIVE > 0;
+    }
+
     public static void committed(GTRecipe recipe,Runnable receipt) {
+        if (ACTIVE == 0) {
+            receipt.run();
+            return;
+        }
         var work=CURRENT.get();
         if(work!=null&&work.recipe()==recipe)work.ticket().onCommit(receipt);
         else receipt.run();
@@ -40,9 +49,11 @@ public final class Hk3MaterialTick {
     public static <T> T run(Hk3EnergyTick ticket, GTRecipe recipe, RecipeLogic logic, Supplier<T> work) {
         ticket.requireOpen();
         var previous = CURRENT.get();
+        ACTIVE++;
         CURRENT.set(new Work(ticket, recipe, logic));
         try { return work.get(); }
         finally {
+            ACTIVE--;
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);
         }
@@ -50,7 +61,7 @@ public final class Hk3MaterialTick {
 
     public static ItemStack item(GTRecipe recipe, ItemStackTransfer storage, int slot, boolean simulate,
                                  Supplier<ItemStack> change) {
-        if (storage.getClass() != ItemStackTransfer.class) return change.get();
+        if (simulate || ACTIVE == 0 || storage.getClass() != ItemStackTransfer.class) return change.get();
         return capture(recipe, simulate, () -> storage.getStackInSlot(slot).copy(), stack -> {
             storage.setStackInSlot(slot, stack.copy());
             storage.onContentsChanged(slot);
@@ -58,7 +69,7 @@ public final class Hk3MaterialTick {
     }
 
     public static <T> T fluid(GTRecipe recipe, FluidStorage storage, boolean simulate, Supplier<T> change) {
-        if (storage.getClass() != FluidStorage.class) return change.get();
+        if (simulate || ACTIVE == 0 || storage.getClass() != FluidStorage.class) return change.get();
         return capture(recipe, simulate, () -> storage.getFluid().copy(),
                 stack -> storage.setFluid(stack.copy()), FluidStack::isFluidStackEqual, change,
                 () -> target(storage), "fluid", 0, value -> value.saveToTag(new CompoundTag()).copy());

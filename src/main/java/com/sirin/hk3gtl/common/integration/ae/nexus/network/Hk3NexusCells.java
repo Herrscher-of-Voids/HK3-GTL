@@ -1,12 +1,12 @@
 package com.sirin.hk3gtl.common.integration.ae.nexus.network;
 
-import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.storage.IStorageMounts;
 import appeng.api.storage.StorageCells;
 import appeng.api.storage.cells.StorageCell;
 import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
+import com.sirin.hk3gtl.common.integration.ae.Hk3InfiniteSources;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -16,12 +16,17 @@ import org.gtlcore.gtlcore.integration.ae2.storage.PreciseStorageAmount;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.IntSupplier;
 
 final class Hk3NexusCells {
-    private record Cell(ItemStack stack, StorageCell inventory) {}
-    private static final Cell EMPTY = new Cell(ItemStack.EMPTY, null);
+    private record Cell(ItemStack stack, StorageCell inventory, Set<AEKey> sources) {}
+    private static final Cell EMPTY = new Cell(ItemStack.EMPTY, null, null);
     private final List<Cell> cells = new ArrayList<>();
+    private final TreeMap<Integer, StorageCell> ordinary = new TreeMap<>();
+    private final Hk3NexusInfiniteInventory infinite = new Hk3NexusInfiniteInventory();
+    private int installed;
     private final Runnable changed;
     private final Runnable remount;
 
@@ -30,9 +35,7 @@ final class Hk3NexusCells {
         this.remount = remount;
     }
 
-    int count() {
-        return (int) cells.stream().filter(cell -> !cell.stack.isEmpty()).count();
-    }
+    int count() { return installed; }
 
     int slots() { return cells.size() + 1; }
 
@@ -44,12 +47,25 @@ final class Hk3NexusCells {
     }
 
     void set(int index, ItemStack stack) {
-        while (cells.size() <= index) cells.add(EMPTY);
-        var previous = cells.get(index);
-        if (!previous.stack.isEmpty()) previous.inventory.persist();
-        cells.set(index, stack.isEmpty() ? EMPTY : create(stack.copyWithCount(1)));
+        if (index < cells.size() && cells.get(index) != EMPTY) cells.get(index).inventory.persist();
+        replace(index, stack.isEmpty() ? EMPTY : create(stack.copyWithCount(1)));
         remount.run();
         changed.run();
+    }
+
+    private void replace(int index, Cell cell) {
+        while (cells.size() <= index) cells.add(EMPTY);
+        var previous = cells.set(index, cell);
+        if (previous != EMPTY) {
+            if (previous.sources != null) infinite.remove(previous.sources);
+            else ordinary.remove(index);
+            installed--;
+        }
+        if (cell != EMPTY) {
+            if (cell.sources != null) infinite.add(cell.sources);
+            else ordinary.put(index, cell.inventory);
+            installed++;
+        }
     }
 
     ItemStack insert(ItemStack stack) {
@@ -69,11 +85,14 @@ final class Hk3NexusCells {
     }
 
     private Cell create(ItemStack stack) {
-        return new Cell(stack, StorageCells.getCellInventory(stack, changed::run));
+        var inventory = Hk3PortableCellPack.mount(stack, StorageCells.getCellInventory(stack, changed::run));
+        return new Cell(stack, inventory, Hk3InfiniteSources.isInfiniteCell(inventory)
+                ? Hk3InfiniteSources.collect(inventory, IActionSource.empty()) : null);
     }
 
     void mount(IStorageMounts mounts) {
-        for (var cell : cells) if (!cell.stack.isEmpty()) mounts.mount(cell.inventory);
+        for (var inventory : ordinary.values()) mounts.mount(inventory);
+        if (!infinite.keys().isEmpty()) mounts.mount(infinite);
     }
 
     BigInteger stored(AEKey key) {
@@ -103,11 +122,13 @@ final class Hk3NexusCells {
 
     void load(CompoundTag tag) {
         cells.clear();
+        ordinary.clear();
+        infinite.clear();
+        installed = 0;
         for (var raw : tag.getList("Cells", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) raw;
             int slot = entry.getInt("Slot");
-            while (cells.size() <= slot) cells.add(EMPTY);
-            cells.set(slot, create(ItemStack.of(entry)));
+            replace(slot, create(ItemStack.of(entry)));
         }
     }
 

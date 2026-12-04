@@ -16,7 +16,7 @@ public final class Hk3EggRuntime {
     }
     public static void observe(ServerPlayer p,String event,Map<String,String> facts){
         if(!p.server.isSameThread())throw new IllegalStateException("彩蛋事实必须在服务端线程提交");
-        for(var r:Hk3EggRules.forEvent(event)){
+        for(var r:Hk3EggRules.candidates(event,facts)){
             if(Hk3NarrativeLog.isUnlocked(p,r.id()))continue;
             if(r.matches(event,facts))try{award(p,r.id());}catch(RuntimeException failure){
                 long now=System.nanoTime(),previous=LAST_FAILURE.get();

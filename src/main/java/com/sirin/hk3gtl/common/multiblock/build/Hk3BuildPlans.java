@@ -120,20 +120,16 @@ public final class Hk3BuildPlans {
         private final Hk3W01HallPattern pattern;
         private final Hk3W01HallLayout data = Hk3W01HallPattern.layout();
         HallPlan(Hk3W01HallPattern pattern) { this.pattern = pattern; }
-        @Override public int size() { return data.cells().length; }
+        @Override public int size() { return data.count(); }
         @Override public int height() { return data.height(); }
-        @Override public int x(int i) { return Hk3W01HallLayout.x(data.cells()[i]) - data.controllerX(); }
-        @Override public int y(int i) { return Hk3W01HallLayout.y(data.cells()[i]) - data.controllerY(); }
-        @Override public int z(int i) { return Hk3W01HallLayout.z(data.cells()[i]) - data.controllerZ(); }
-        @Override public BlockState state(int i) { return pattern.expectedState(data.cells()[i], 0); }
+        @Override public int x(int i) { return Hk3W01HallLayout.x(data.cell(i)) - data.controllerX(); }
+        @Override public int y(int i) { return Hk3W01HallLayout.y(data.cell(i)) - data.controllerY(); }
+        @Override public int z(int i) { return Hk3W01HallLayout.z(data.cell(i)) - data.controllerZ(); }
+        @Override public BlockState state(int i) { return pattern.expectedState(data.cell(i), 0); }
         @Override public CompoundTag tag(int i) { return null; }
         @Override public Direction sourceFacing() { return Direction.WEST; }
         @Override public boolean contains(int x,int y,int z) {
-            int a=x+data.controllerX(),b=y+data.controllerY(),c=z+data.controllerZ();
-            if(a<0||a>=data.width()||b<0||b>=data.height()||c<0||c>=data.depth())return false;
-            long coordinate=Hk3W01HallLayout.pack(a,b,c,0);
-            int at=Arrays.binarySearch(data.cells(),coordinate);at=at>=0?at:-at-1;
-            return at<data.cells().length&&(data.cells()[at]>>>16)==(coordinate>>>16);
+            return data.contains(x + data.controllerX(), y + data.controllerY(), z + data.controllerZ());
         }
         @Override public BlockPos minOffset() { return new BlockPos(-data.controllerX(), -data.controllerY(), -data.controllerZ()); }
         @Override public BlockPos maxOffset() { return new BlockPos(data.width()-1-data.controllerX(), data.height()-1-data.controllerY(), data.depth()-1-data.controllerZ()); }

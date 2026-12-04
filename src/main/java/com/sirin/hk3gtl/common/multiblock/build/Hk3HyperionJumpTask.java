@@ -22,7 +22,6 @@ import net.minecraft.world.level.block.Rotation;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -49,18 +48,9 @@ public final class Hk3HyperionJumpTask implements AutoCloseable {
     private int[] cells;
     private Stage stage=Stage.PREPARE;
     private int cursor,planCursor;
-    private Iterator<Long> saveIterator;
     private CompletableFuture<Void> saveFuture;
     private boolean planReady,writing,tickets;
 
-    public Hk3HyperionJumpTask(Hk3HyperionJumpData data,Hk3HyperionMachine ship,ServerLevel destination,BlockPos target) {
-        this.data=data;route=new CompoundTag();origin=ship.getPos();this.target=target.immutable();facing=ship.getFrontFacing();
-        rotation=Hk3UniversalTerminalBuilder.rotation(Direction.EAST,facing);
-        route.putString("Source",ship.getLevel().dimension().location().toString());
-        route.putString("Destination",destination.dimension().location().toString());
-        route.putLong("Origin",origin.asLong());route.putLong("Target",target.asLong());
-        route.putString("Facing",facing.getName());route.putUUID("Owner",ship.getOwnerUUID());route.putUUID("Team",ship.getResearchTeamUUID());
-    }
     public Hk3HyperionJumpTask(Hk3HyperionJumpData data,CompoundTag saved) {
         this.data=data;route=saved.getCompound("Route");origin=BlockPos.of(route.getLong("Origin"));target=BlockPos.of(route.getLong("Target"));
         facing=Direction.byName(route.getString("Facing"));rotation=Hk3UniversalTerminalBuilder.rotation(Direction.EAST,facing);
@@ -103,11 +93,11 @@ public final class Hk3HyperionJumpTask implements AutoCloseable {
         for(int steps=0;steps<8192&&System.nanoTime()<deadline;steps++) {
             if(stage==Stage.PREPARE) {prepare();continue;}
             if(stage==Stage.SAVE_COPY) {
-                if(!saveChunk(destination,saveIterator))return;
+                if(!saveChunk(destination,destinationChunks,destinationSaveChunks))return;
                 stage=Stage.CLEAR;cursor=0;data.setDirty();continue;
             }
             if(stage==Stage.SAVE_SOURCE) {
-                if(!saveChunk(source,saveIterator))return;
+                if(!saveChunk(source,sourceChunks,sourceSaveChunks))return;
                 stage=Stage.ARRIVE;data.setDirty();continue;
             }
             if(order==null)createOrder();
@@ -115,10 +105,10 @@ public final class Hk3HyperionJumpTask implements AutoCloseable {
             if(stage==Stage.ARRIVE) {arrive();return;}
             if(stage==Stage.CHECK&&cursor==cells.length) {depart();return;}
             if(stage==Stage.COPY&&cursor==cells.length) {
-                saveIterator=destinationSaveChunks.iterator();stage=Stage.SAVE_COPY;cursor=0;data.setDirty();continue;
+                stage=Stage.SAVE_COPY;cursor=0;data.setDirty();continue;
             }
             if(stage==Stage.CLEAR&&cursor==cells.length) {
-                clearController();saveIterator=sourceSaveChunks.iterator();stage=Stage.SAVE_SOURCE;data.setDirty();continue;
+                clearController();stage=Stage.SAVE_SOURCE;data.setDirty();continue;
             }
             if(!ready())return;
             int cell=cells[order.index(cursor)];var from=position(cell,origin);var to=position(cell,target);
@@ -187,11 +177,14 @@ public final class Hk3HyperionJumpTask implements AutoCloseable {
         finally {writing=false;}
     }
     private void clearController() {clear(origin);}
-    private boolean saveChunk(ServerLevel level,Iterator<Long> chunks) {
+    private boolean saveChunk(ServerLevel level,Hk3BuildChunkWindow window,Set<Long> pending) {
+        var chunks=pending.iterator();
         if(chunks.hasNext()) {
-            long key=chunks.next();var chunk=level.getChunkSource().getChunkNow(ChunkPos.getX(key),ChunkPos.getZ(key));
+            long key=chunks.next();
+            if(!window.ready(0,1,i->key,i->1))return false;
+            var chunk=level.getChunkSource().getChunkNow(ChunkPos.getX(key),ChunkPos.getZ(key));
             ((com.sirin.hk3gtl.mixin.Hk3ChunkMapSaveAccess)(Object)level.getChunkSource().chunkMap).hk3gtl$save(chunk);
-            return false;
+            chunks.remove();return false;
         }
         if(saveFuture==null)saveFuture=((com.sirin.hk3gtl.mixin.Hk3ChunkStorageAccess)(Object)level.getChunkSource().chunkMap).hk3gtl$worker().synchronize(true);
         if(!saveFuture.isDone())return false;

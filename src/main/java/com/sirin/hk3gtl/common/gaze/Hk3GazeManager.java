@@ -1,6 +1,8 @@
 package com.sirin.hk3gtl.common.gaze;
 
 import com.sirin.hk3gtl.common.constants.Hk3Constants;
+import com.sirin.hk3gtl.common.research.Hk3ResearchTeams;
+import java.util.function.IntSupplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
@@ -46,13 +48,16 @@ public final class Hk3GazeManager {
      * <p>用 try/catch 兜底：同步失败不得影响服务端注视业务主流程。</p>
      */
     public static void syncToClient(ServerPlayer player) {
+        syncToClient(player, () -> (int) Hk3ResearchTeams.gaze(player.server, Hk3ResearchTeams.scope(player.server, player.getUUID())));
+    }
+    static void syncToClient(ServerPlayer player, IntSupplier teamGaze) {
         try {
+            int gaze = getGaze(player);
+            boolean buffered = isBufferActive(player);
             com.sirin.hk3gtl.common.network.Hk3Network.CHANNEL.send(
                     net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
                     new com.sirin.hk3gtl.common.network.GazeSyncS2CPacket(
-                            getGaze(player), Hk3Constants.GAZE_MAX, isBufferActive(player), getEffectiveGaze(player),
-                            (int) com.sirin.hk3gtl.common.research.Hk3ResearchTeams.gaze(player.server,
-                                    com.sirin.hk3gtl.common.research.Hk3ResearchTeams.scope(player.server,player.getUUID()))));
+                            gaze, Hk3Constants.GAZE_MAX, buffered, Hk3GazeRules.effective(gaze, buffered), teamGaze.getAsInt()));
         } catch (Throwable ignored) {
             // HUD 同步失败不影响服务端注视逻辑
         }

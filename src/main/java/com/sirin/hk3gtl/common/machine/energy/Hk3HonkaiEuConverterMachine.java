@@ -137,39 +137,20 @@ public class Hk3HonkaiEuConverterMachine extends Hk3WorkableMultiblockMachine {
 
     private long fillGtEnergy(long amount, boolean simulate) {
         if (amount <= 0) return 0;
-        try {
-            Object container = this.getClass().getMethod("getEnergyContainer").invoke(this);
-            if (container == null) return 0;
-            long stored = ((Number) container.getClass().getMethod("getEnergyStored").invoke(container)).longValue();
-            long cap = ((Number) container.getClass().getMethod("getEnergyCapacity").invoke(container)).longValue();
-            long accepted = Math.min(amount, Math.max(0, cap - stored));
-            if (accepted > 0 && !simulate) {
-                try {
-                    container.getClass().getMethod("changeEnergy", long.class).invoke(container, accepted);
-                } catch (NoSuchMethodException e) {
-                    container.getClass().getMethod("addEnergy", long.class).invoke(container, accepted);
-                }
-            }
-            return accepted;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return 0;
-        }
+        var container = getEnergyContainer();
+        if (container == null) return 0;
+        long accepted = Math.min(amount, Math.max(0, container.getEnergyCapacity() - container.getEnergyStored()));
+        if (accepted > 0 && !simulate) container.changeEnergy(accepted);
+        return accepted;
     }
 
     private long consumeGtEnergy(long amount, boolean simulate) {
         if (amount <= 0) return 0;
-        try {
-            Object container = this.getClass().getMethod("getEnergyContainer").invoke(this);
-            if (container == null) return 0;
-            long stored = ((Number) container.getClass().getMethod("getEnergyStored").invoke(container)).longValue();
-            long extracted = Math.min(amount, Math.max(0, stored));
-            if (extracted > 0 && !simulate) {
-                container.getClass().getMethod("removeEnergy", long.class).invoke(container, extracted);
-            }
-            return extracted;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return 0;
-        }
+        var container = getEnergyContainer();
+        if (container == null) return 0;
+        long extracted = Math.min(amount, Math.max(0, container.getEnergyStored()));
+        if (extracted > 0 && !simulate) container.removeEnergy(extracted);
+        return extracted;
     }
 
     /** 应用有损转换系数；loss=0 时等于恒等 */
