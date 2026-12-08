@@ -21,6 +21,7 @@
     "ae.Hk3NexusBulkInsertMixin",
     "ae.Hk3GtlNexusBulkInsertMixin",
     "ae.Hk3FastNexusBulkInsertMixin",
+    "gtladd.Hk3SuperPatternSlotMixin",
     "ae.Hk3NexusMatrixUploadMixin",
     "ae.Hk3NexusGtMatrixUploadMixin",
     "ae.Hk3NexusPathingMixin",

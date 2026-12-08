@@ -2,6 +2,7 @@ package com.sirin.hk3gtl.common.research;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.sirin.hk3gtl.common.recipe.Hk3SingularityRecipes;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -9,13 +10,17 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 public final class Hk3ResearchCatalog {
     /** 研究所级别1..5，能力窗口0(MAX)..16；前置为全部满足，机器仅关联元数据。 / Lab 1..5, capability 0(MAX)..16; all prerequisites required, machines are metadata. */
-    public record Topic(String id, int lab, int tier, List<String> prerequisites) {
+    public record Topic(String id, int lab, int tier, List<String> prerequisites, boolean optional) {
+        public Topic(String id, int lab, int tier, List<String> prerequisites) {
+            this(id, lab, tier, prerequisites, false);
+        }
         public Topic {
             if (id == null || !id.matches("RN-[A-Z0-9]+") || lab < 1 || lab > 5 || tier < 0 || tier > 16) {
                 throw new IllegalArgumentException("Invalid industrial topic: " + id);
@@ -26,6 +31,7 @@ public final class Hk3ResearchCatalog {
     }
 
     private final Map<String, Topic> topics;
+    private final Set<String> mainline;
 
     public Hk3ResearchCatalog(List<Topic> definitions) {
         Map<String, Topic> map = new LinkedHashMap<>();
@@ -36,6 +42,9 @@ public final class Hk3ResearchCatalog {
         Set<String> complete = new HashSet<>();
         for (String id : map.keySet()) visit(id, map, new HashSet<>(), complete);
         topics = Collections.unmodifiableMap(map);
+        var required = new LinkedHashSet<>(map.keySet());
+        required.removeIf(id -> map.get(id).optional());
+        mainline = Collections.unmodifiableSet(required);
     }
 
     /** DFS三色检查；缺失/循环不可视为已完成。 / DFS rejects missing dependencies and cycles rather than considering them complete. */
@@ -50,6 +59,11 @@ public final class Hk3ResearchCatalog {
 
     public Topic get(String id) { return topics.get(id); }
     public Map<String, Topic> topics() { return topics; }
+    public Set<String> mainline() { return mainline; }
+
+    public static boolean available(String id) {
+        return !Hk3SingularityRecipes.RESEARCH.equals(id) || Hk3SingularityRecipes.available();
+    }
 
     public boolean prerequisitesMet(String id, Set<String> completed, int lab) {
         Topic topic = get(id);
@@ -71,7 +85,8 @@ public final class Hk3ResearchCatalog {
                 List<String> parents = new ArrayList<>();
                 for (var parent : object.getAsJsonArray("prerequisites")) parents.add(parent.getAsString());
                 definitions.add(new Topic(object.get("id").getAsString(), object.get("lab").getAsInt(),
-                        object.get("tier").getAsInt(), parents));
+                        object.get("tier").getAsInt(), parents,
+                        object.has("optional") && object.get("optional").getAsBoolean()));
             }
             return new Hk3ResearchCatalog(definitions);
         } catch (Exception exception) {

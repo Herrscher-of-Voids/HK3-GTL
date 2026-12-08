@@ -82,9 +82,6 @@ public class Hk3PlayerGridEnergyTrait extends NotifiableRecipeHandlerTrait<Long>
                     delta -> changeForTick(owner, delta), simulate);
             return payment.remaining();
         } else if (io == IO.OUT) {
-            if (getMachine() instanceof com.sirin.hk3gtl.common.machine.energy.Hk3ReactorMachine reactor && !simulate)
-                return Hk3GridEnergyPayment.output(left,
-                        delta -> reactor.stageEnergyOutput(owner, delta, energyTick()), false).remaining();
             return Hk3GridEnergyPayment.output(left,
                     delta -> changeForTick(owner, delta), simulate).remaining();
         }

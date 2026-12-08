@@ -6,6 +6,7 @@ import com.sirin.hk3gtl.common.multiblock.loading.Hk3WonderPositionSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,6 +17,11 @@ import java.util.Collection;
 
 @Mixin(value=MultiblockState.class,remap=false)
 public abstract class Hk3NativeWonderStateMixin {
+    @Inject(method = "onBlockStateChanged", at = @At("HEAD"), cancellable = true)
+    private void hk3gtl$keepSurface(BlockPos pos, BlockState actual, CallbackInfo callback) {
+        if (Hk3NativeWonderCheck.acceptsSurfaceChange((MultiblockState) (Object) this, pos, actual)) callback.cancel();
+    }
+
     @Inject(method="clean",at=@At("HEAD"),cancellable=true)
     private void hk3gtl$resume(CallbackInfo callback){
         var check=Hk3NativeWonderCheck.current();

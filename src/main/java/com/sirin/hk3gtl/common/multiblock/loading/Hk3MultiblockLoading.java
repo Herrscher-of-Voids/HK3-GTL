@@ -115,11 +115,14 @@ public final class Hk3MultiblockLoading {
         }
         if(CHECKS.isEmpty())return;
         long deadline=System.nanoTime()+2_000_000L;
-        for(int remaining=CHECKS.size();remaining>0&&!CHECKS.isEmpty()&&System.nanoTime()<deadline;remaining--){
+        long largeDeadline=event.getServer().getAverageTickTime()<40?deadline+6_000_000L:deadline;
+        for(int remaining=CHECKS.size();remaining>0&&!CHECKS.isEmpty();remaining--){
             var check=CHECKS.values().iterator().next();
+            long checkDeadline=check.scansLargeStructure()?largeDeadline:deadline;
+            if(System.nanoTime()>=checkDeadline)break;
             var controller=check.controller;
             if(!check.valid()||Hk3UniversalTerminalBuilder.isBuilding(controller)){unloaded(controller);continue;}
-            int result=check.capture(deadline)?check.check(deadline):0;
+            int result=check.capture(checkDeadline)?check.check(checkDeadline):0;
             if(!CHECKS.remove(controller,check))continue;
             if(result==0){CHECKS.put(controller,check);continue;}
             if(result>0){
@@ -135,7 +138,6 @@ public final class Hk3MultiblockLoading {
                 data.removeAsyncLogic(controller);data.addAsyncLogic(controller);
             }
             check.close();
-            if(System.nanoTime()>=deadline)break;
         }
     }
     @SubscribeEvent public static void levelUnload(LevelEvent.Unload event){

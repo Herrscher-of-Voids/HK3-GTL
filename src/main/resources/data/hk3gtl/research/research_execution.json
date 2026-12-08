@@ -1366,6 +1366,30 @@
       "formal_executor": "S02"
     },
     {
+      "id": "RN-SIR",
+      "title": "奇点物质复制",
+      "lab": 2,
+      "tier": 6,
+      "executor": "S02",
+      "recipe": "LAB-SIR",
+      "existing": true,
+      "prerequisites": [
+        "RN-CQS"
+      ],
+      "facts": [],
+      "precursor": "voltage_machine_casing_qcv",
+      "ticks": 216,
+      "energy_tier": 19,
+      "provisional": false,
+      "unlocks": [],
+      "source": "二阶物质重构研究所的奇点约束验证",
+      "success": "完成验证并取得实验凭据；QCV 机械方块在研究所的返还栏领取。",
+      "inputs": "QCV 机械方块 ×1（返还），纸 ×2（消耗）",
+      "formal_executor": "S02",
+      "workingEUt": "2061584302080",
+      "designRecipe": "LAB-SIR"
+    },
+    {
       "id": "RN-ERM",
       "title": "受控演算优化",
       "lab": 2,

@@ -8,6 +8,7 @@ import appeng.crafting.CraftingLink;
 import appeng.crafting.execution.CraftingCpuHelper;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner;
 import com.sirin.hk3gtl.common.integration.ae.exact.Hk3ProbabilitySupport;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -36,11 +37,11 @@ final class Hk3NexusJob {
     CraftingLink link;
     final Map<AEKey, BigInteger> held = new LinkedHashMap<>();
     final Map<AEKey, BigInteger> waiting = new LinkedHashMap<>();
-    final Map<AEKey, BigInteger> reservation = new LinkedHashMap<>();
+    final Object2ObjectLinkedOpenHashMap<AEKey, BigInteger> reservation = new Object2ObjectLinkedOpenHashMap<>();
     final Map<AEKey, BigInteger> missing = new LinkedHashMap<>();
     final Map<AEKey, BigInteger> probabilityNeeds = new LinkedHashMap<>();
     boolean probabilityTarget, probabilityReceipt;
-    final Map<Hk3NexusRecipe, BigInteger> tasks = new LinkedHashMap<>();
+    final Object2ObjectLinkedOpenHashMap<Hk3NexusRecipe, BigInteger> tasks = new Object2ObjectLinkedOpenHashMap<>();
     final ArrayDeque<Phase> phases = new ArrayDeque<>();
     BigInteger bytes = BigInteger.ZERO, delivered = BigInteger.ZERO, totalOperations = BigInteger.ZERO;
     BigInteger rounds = BigInteger.ZERO;
@@ -129,23 +130,20 @@ final class Hk3NexusJob {
         }
         if (!confirmed) return false;
         if (!reservation.isEmpty()) {
-            missing.clear();
-            var entries = reservation.entrySet().iterator();
-            while (entries.hasNext()) {
-                var entry = entries.next();
-                var key = entry.getKey();
-                BigInteger extracted = host.extract(key, entry.getValue(), deadline);
-                var left = entry.getValue().subtract(extracted);
+            long now = System.nanoTime();
+            long reserveUntil = now + (deadline - now) / 2;
+            for (int left = reservation.size(); left > 0; left--) {
+                var key = reservation.firstKey();
+                var needed = reservation.getAndMoveToLast(key);
+                var extracted = host.extract(key, needed, reserveUntil);
                 if (extracted.signum() > 0) {
                     Hk3NexusLedger.add(held, key, extracted);
-                    if (left.signum() == 0) entries.remove();
-                    else entry.setValue(left);
+                    if (extracted.equals(needed)) reservation.remove(key);
+                    else reservation.put(key, needed.subtract(extracted));
                     host.changed();
                 }
-                if (left.signum() > 0) missing.put(key, left);
-                if (System.nanoTime() >= deadline) return false;
+                if (System.nanoTime() >= reserveUntil) break;
             }
-            if (!reservation.isEmpty()) { state = "MISSING_INPUT"; return false; }
         }
         return advance(deadline);
     }
@@ -155,11 +153,14 @@ final class Hk3NexusJob {
         missing.clear();
         if (materialList && waiting.remove(target) != null) host.unindexOutput(target, this);
         boolean advanced = ordered ? executeOrdered(deadline) : executeUnordered(deadline);
-        if (tasks.isEmpty() && waiting.isEmpty()) {
+        if (tasks.isEmpty() && waiting.isEmpty() && reservation.isEmpty()) {
             if (materialList) delivered = requested;
             state = "DRAINING";
         } else if (!advanced) {
-            state = waiting.isEmpty() ? "WAITING_MACHINE" : "WAITING_OUTPUT";
+            if (!reservation.isEmpty()) {
+                state = "MISSING_INPUT";
+                missing.putAll(reservation);
+            } else state = waiting.isEmpty() ? "WAITING_MACHINE" : "WAITING_OUTPUT";
         }
         return advanced && !tasks.isEmpty();
     }
@@ -174,13 +175,10 @@ final class Hk3NexusJob {
 
     private boolean executeUnordered(long deadline) {
         for (int remaining = tasks.size(); remaining > 0 && System.nanoTime() < deadline; remaining--) {
-            var entry = tasks.entrySet().iterator().next();
-            var part = entry.getKey();
-            var count = entry.getValue();
+            var part = tasks.firstKey();
+            var count = tasks.getAndMoveToLast(part);
             var done = part.molecular() ? executeMolecular(List.of(part), count) : dispatch(part, count, deadline);
             if (done.signum() > 0) return true;
-            tasks.remove(part);
-            tasks.put(part, count);
         }
         return false;
     }
@@ -267,7 +265,7 @@ final class Hk3NexusJob {
             var amount = entry.getValue();
             var stock = held.getOrDefault(key, BigInteger.ZERO);
             boolean setup = dispatch.hasSetup && Hk3NexusDispatch.setup(key);
-            if (setup && stock.compareTo(amount) < 0 && !waiting.containsKey(key)) {
+            if (setup && stock.compareTo(amount) < 0 && !waiting.containsKey(key) && !reservation.containsKey(key)) {
                 // 机器可接批量可能在规划后缩小，只补本次投料所需的配置件。
                 var more = host.extract(key, amount.subtract(stock), deadline);
                 if (more.signum() > 0) { Hk3NexusLedger.add(held, key, more); stock = stock.add(more); host.changed(); }
@@ -284,22 +282,26 @@ final class Hk3NexusJob {
             return ready;
         }
         var turn = host.providers(part.pattern);
+        for (int i = 0; i < turn.wide.size() && System.nanoTime() < deadline; i++) {
+            var provider = turn.nextWide();
+            if (provider.isBusy() || !dispatch.acceptsOutputs(provider)) continue;
+            var sent = dispatch.pushWide(provider, ready, remainingWork, held);
+            if (sent.signum() > 0) return recordDispatch(part, effective, sent);
+        }
         var offers = new ArrayList<Hk3NexusDispatch.Offer>();
-        long bestBatch = 0;
+        var bestBatch = BigInteger.ZERO;
         var count = BigInteger.ZERO;
-        for (int remaining = turn.providers.size(); remaining > 0 && count.compareTo(ready) < 0
+        for (int remaining = turn.regular.size(); remaining > 0 && count.compareTo(ready) < 0
                 && System.nanoTime() < deadline; remaining--) {
             var provider = turn.next();
             if (provider == host || provider.isBusy()) continue;
             if (!dispatch.acceptsOutputs(provider)) continue;
             var share = dispatch.hasSetup ? remainingWork : ready.subtract(count);
-            if (!dispatch.hasSetup && remaining > 1)
-                share = share.subtract(BigInteger.ONE).divide(BigInteger.valueOf(remaining)).add(BigInteger.ONE);
             var offer = dispatch.offer(provider, Math.min(dispatch.wireLimit, Hk3NexusLedger.project(share)));
             if (offer.operations() <= 0) continue;
             if (dispatch.hasSetup) {
                 long stocked = dispatch.stocked(offer, held);
-                if (offer.expanded()) bestBatch = Math.max(bestBatch, offer.operations());
+                if (offer.expanded()) bestBatch = bestBatch.max(BigInteger.valueOf(offer.operations()));
                 if (stocked > 0) offers.add(offer.sized(stocked));
             } else if (dispatch.push(offer, offer.operations(), held)) {
                 count = count.add(BigInteger.valueOf(offer.operations()));
@@ -309,29 +311,31 @@ final class Hk3NexusJob {
             // 同一台能接整批时，不把最后一个配置件浪费在只能接单份的机器上。
             offers.sort(java.util.Comparator.comparingLong(Hk3NexusDispatch.Offer::operations)
                     .thenComparing(Hk3NexusDispatch.Offer::bufferTemplates).reversed());
-            for (var offer : offers) if (dispatch.canSplit(offer, offer.operations(), bestBatch, remainingWork, held)
+            for (var offer : offers) if (dispatch.hasCircuitsForTail(BigInteger.valueOf(offer.operations()), bestBatch, remainingWork, held, offer.expanded())
                     && dispatch.push(offer, offer.operations(), held)) {
                 count = BigInteger.valueOf(offer.operations());
                 break;
             }
         }
         if (count.signum() == 0) for (var offer : offers) if (offer.operations() > 1
-                && (!dispatch.hasSetup || dispatch.canSplit(offer, 1, bestBatch, remainingWork, held)) && dispatch.push(offer, 1, held)) {
+                && (!dispatch.hasSetup || dispatch.hasCircuitsForTail(BigInteger.ONE, bestBatch, remainingWork, held, offer.expanded())) && dispatch.push(offer, 1, held)) {
             dispatchNote = "供应器只接受单份投料";
             count = BigInteger.ONE;
             break;
         }
-        if (count.signum() == 0) return BigInteger.ZERO;
-        var sent = count;
+        return count.signum() == 0 ? BigInteger.ZERO : recordDispatch(part, effective, count);
+    }
+
+    private BigInteger recordDispatch(Hk3NexusRecipe part, Hk3NexusRecipe effective, BigInteger sent) {
         effective.outputs.forEach((key, amount) -> {
             if (materialList && key.equals(target)) return;
             boolean first = !waiting.containsKey(key);
             Hk3NexusLedger.add(waiting, key, amount.multiply(sent));
             if (first) host.indexOutput(key, this);
         });
-        decrement(part, count);
+        decrement(part, sent);
         host.changed();
-        return count;
+        return sent;
     }
 
     private void decrement(Hk3NexusRecipe part, BigInteger count) {

@@ -21,8 +21,6 @@ public final class Hk3FinaleRequirements {
         list.add(new Requirement("first_person","本人完成一审会面"));
         list.add(new Requirement("second_person","本人完成二审会面"));
         list.add(new Requirement("second_team","本队二审许可"));
-        list.add(new Requirement("communication","本人六组正式通信经历"));
-        list.add(new Requirement("archive","完整文明档案"));
         list.add(new Requirement("c7","当前已核验C7文明事实"));
         for(int i=1;i<=15;i++)list.add(new Requirement(String.format(Locale.ROOT,"W%02d",i),String.format(Locale.ROOT,"W%02d 本队真实验收且当前结构完整",i)));
         list.add(new Requirement("hyperion","仿制休伯利安真实工程验收"));
@@ -62,7 +60,8 @@ public final class Hk3FinaleRequirements {
                 ||!n.hasUUID("Team")||!n.contains("Tick",Tag.TAG_LONG)||n.getLong("Tick")<0
                 ||!n.contains("Facts",Tag.TAG_COMPOUND))return false;
         var facts=n.getCompound("Facts");
-        return facts.getAllKeys().size()==REQUIREMENTS.size()&&REQUIREMENTS.stream()
+        // 旧版终审回执还包含通信与档案记录。
+        return REQUIREMENTS.stream()
             .allMatch(r->facts.contains(r.key(),Tag.TAG_COMPOUND)&&!facts.getCompound(r.key()).isEmpty());
     }
 }

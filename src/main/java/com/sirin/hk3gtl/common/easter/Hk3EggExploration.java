@@ -33,7 +33,7 @@ public final class Hk3EggExploration {
     private static int progress(ServerPlayer p){
         var scope=com.sirin.hk3gtl.common.research.Hk3ResearchTeams.scope(p.server,p.getUUID());
         var data=com.sirin.hk3gtl.common.research.Hk3ResearchData.get(p);int n=0;
-        for(String id:com.sirin.hk3gtl.common.research.Hk3ResearchPlans.all().keySet())if(data.completed(scope,id))n++;
+        for(String id:com.sirin.hk3gtl.common.research.Hk3ResearchCatalog.bundled().mainline())if(data.completed(scope,id))n++;
         return n;
     }
     public static void note(ServerPlayer p,String title,String body){if(!(title+body).contains("速通"))return;var s=Hk3EggRuntime.state(p);s.putLong("speedPrepareStart",p.server.overworld().getGameTime());s.putInt("speedPrepareStage",com.sirin.hk3gtl.common.phone.Hk3SocialService.stage(p));s.putInt("speedPrepareResearch",progress(p));s.putUUID("speedPrepareScope",com.sirin.hk3gtl.common.research.Hk3ResearchTeams.scope(p.server,p.getUUID()));}

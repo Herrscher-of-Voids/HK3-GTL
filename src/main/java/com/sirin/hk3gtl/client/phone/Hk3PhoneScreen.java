@@ -152,7 +152,7 @@ public final class Hk3PhoneScreen extends Hk3FittedScreen {
             widget(new Hk3PhoneAppCard("通知与显示","拖动位置 · 提示音 · 闲话提醒","个性化  ›",cx,y+193,312,69,0xFFBEA9EE,()->local("notification_settings")));
             widget(new Hk3PhoneAppCard("注视度 HUD","拖动位置 · 缩放 · 避让其他界面","位置预览  ›",cx,y+271,312,69,0xFF87D6E9,()->local("gaze_settings")));
             widget(new Hk3PhoneAppCard("AE 设备互联","携带已绑定且有电的无线终端","打开 AE 终端  ›",cx,y+349,312,69,0xFF8DDFC0,()->command("hk3phone ae")));
-            widget(new Hk3PhoneAppCard("更新详情","查看本次内测更新","版本记录  ›",cx,y+427,312,69,0xFFE8C673,()->command("hk3updates")));
+            widget(new Hk3PhoneAppCard("更新详情","模组介绍、更新日志与反馈","查看模组介绍  ›",cx,y+427,312,69,0xFFE8C673,()->command("hk3updates")));
             int size=Hk3PhoneConfig.PHONE_SIZE.get();
             button(Component.translatable("hk3gtl.phone.bodySize",size).getString(),cx,y+505,312,()->{
                 Hk3PhoneConfig.PHONE_SIZE.set(size<72?72:size<86?86:60);Hk3PhoneConfig.save();init();

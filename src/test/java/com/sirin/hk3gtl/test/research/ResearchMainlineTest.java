@@ -13,7 +13,7 @@ import java.util.*;
 public final class ResearchMainlineTest {
     public static void main(String[] args) {
         ErosionResearchModuleTest.run();
-        check(Hk3ResearchExecutionContracts.all().size()==100,"100 contracts load");
+        check(Hk3ResearchExecutionContracts.all().keySet().containsAll(Hk3ResearchCatalog.bundled().mainline()),"mainline contracts load");
         check(!Hk3ResearchProcessPlans.all().isEmpty(),"process plans load");
         energyPlanContracts();
         var data=new Hk3ResearchData(); var team=UUID.randomUUID();

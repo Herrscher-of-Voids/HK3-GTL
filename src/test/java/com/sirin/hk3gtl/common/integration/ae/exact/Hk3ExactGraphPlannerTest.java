@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner.*;
@@ -95,13 +96,13 @@ public final class Hk3ExactGraphPlannerTest {
         var mixed = Hk3ExactPlanner.<String, String>planDetailed("target", n(3), ordered("ore", 6, "target", 1),
                 key -> key.equals("target") ? List.of(expensive, stalled) : List.of(), LIMITS,
                 () -> false, candidate -> false);
-        check(mixed.result().status() == Status.UNSUPPORTED && mixed.execution().isEmpty(),
-                "真正不支持的候选不能被接纳拒绝状态掩盖");
+        check(mixed.result().status() == Status.REJECTED && mixed.routeAttempts() == 1 && mixed.execution().isEmpty(),
+                "只原样归还目标的样板不参与选路");
         var cappedAcceptance = Hk3ExactPlanner.planDetailed("target", n(3), Map.of("ore", n(6)), lookup,
                 LIMITS, new SearchLimits(1, 16, 100), () -> false, candidate -> false);
         check(cappedAcceptance.result().status() == Status.BUDGET_EXCEEDED
                 && cappedAcceptance.execution().isEmpty(), "接纳拒绝仍服从候选预算，不假称已穷尽");
-        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        var cancelled = new AtomicBoolean();
         var cancelledAcceptance = Hk3ExactPlanner.planDetailed("target", n(3), Map.of("ore", n(6)), lookup,
                 LIMITS, cancelled::get, candidate -> { cancelled.set(true); return true; });
         check(cancelledAcceptance.result().status() == Status.CANCELLED
@@ -149,7 +150,8 @@ public final class Hk3ExactGraphPlannerTest {
         var ba = recipe("ba", Map.of("b", n(1)), Map.of("a", n(1)));
         check(run(Map.of("a", n(1)), Map.of("a", n(1)), List.of(ab, ba)).result().status() == Status.UNSUPPORTED, "零净循环不能把目标库存冒充新增量");
         var lossy = recipe("ab", Map.of("a", n(2)), Map.of("b", n(1)));
-        check(run(Map.of("b", n(1)), Map.of("a", n(99)), List.of(lossy, ba)).result().status() == Status.UNSUPPORTED, "减少内部资源的复杂配比不进入当前支持域");
+        check(run(Map.of("b", n(50)), Map.of("a", n(99)), List.of(lossy, ba)).result().status() == Status.UNSUPPORTED,
+                "库存不够直接投料时，折损循环无法补足目标");
         var seedAndRaw = recipe("make", ordered("cat", 1, "ore", 2), ordered("cat", 1, "target", 1));
         var missing = run(Map.of("target", n(3)), ordered("cat", 1, "ore", 4), List.of(seedAndRaw));
         check(missing.result().status() == Status.MISSING_INPUT && missing.result().missing().equals(Map.of("ore", n(2))), "有种子仍必须满足真实外部原料");
@@ -168,10 +170,13 @@ public final class Hk3ExactGraphPlannerTest {
             lookups.incrementAndGet(); return List.of(target);
         }, LIMITS, SEARCH, () -> true);
         check(cancel.result().status() == Status.CANCELLED && lookups.get() == 0 && cancel.execution().isEmpty(), "取消不查图也不交付部分证书");
-        AtomicInteger work = new AtomicInteger();
+        var reachedMiddle = new AtomicBoolean();
         var midCancel = Hk3ExactPlanner.<String, String>planDetailed("target", n(1), Map.of("ore", n(1)),
-                key -> key.equals("target") ? List.of(target) : key.equals("a") ? List.of(a) : List.of(),
-                LIMITS, SEARCH, () -> work.incrementAndGet() >= 18);
+                key -> switch (key) {
+                    case "target" -> List.of(target);
+                    case "a" -> { reachedMiddle.set(true); yield List.of(a); }
+                    default -> List.of();
+                }, LIMITS, SEARCH, reachedMiddle::get);
         check(midCancel.result().status() == Status.CANCELLED && midCancel.result().batches().isEmpty(), "中途取消清除所有部分计划");
     }
 

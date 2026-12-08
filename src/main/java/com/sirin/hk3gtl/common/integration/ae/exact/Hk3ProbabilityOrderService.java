@@ -130,7 +130,25 @@ public final class Hk3ProbabilityOrderService {
                     rolled.add(key);
                 }
             }
-        return rolled == null ? Set.of() : rolled;
+        if (rolled == null) return Set.of();
+        // 同一种产物可以既有固定产量又有概率加成，只核对样板实际承诺的总量。
+        Map<AEKey, Long> guaranteed = new HashMap<>();
+        for (var content : recipe.getOutputContents(ItemRecipeCapability.CAP)) if (content.chance == content.maxChance) {
+            var ingredient = ItemRecipeCapability.CAP.of(content.content);
+            var stacks = ingredient.getItems();
+            if (stacks.length == 1 && fixed(ingredient))
+                guaranteed.merge(AEItemKey.of(stacks[0]), (long) stacks[0].getCount(), Long::sum);
+        }
+        for (var content : recipe.getOutputContents(FluidRecipeCapability.CAP)) if (content.chance == content.maxChance) {
+            var ingredient = FluidRecipeCapability.CAP.of(content.content);
+            var stacks = ingredient.getStacks();
+            if (ingredient.getClass() == FluidIngredient.class && stacks.length == 1)
+                guaranteed.merge(AEFluidKey.of(stacks[0].getFluid(), stacks[0].getTag()), (long) ingredient.getAmount(), Long::sum);
+        }
+        for (var output : encoded) guaranteed.computeIfPresent(output.what(),
+                (key, left) -> output.amount() <= left ? left - output.amount() : null);
+        rolled.removeAll(guaranteed.keySet());
+        return rolled;
     }
 
     public record NexusQuote(Candidate route, AEKey key, BigInteger amount, CompoundTag binding, String odds,

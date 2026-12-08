@@ -302,22 +302,32 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
             var service = (CraftingService) grid().getCraftingService();
             var list = new ArrayList<ICraftingProvider>();
             service.getProviders(key).forEach(list::add);
-            return new ProviderTurn(list, level().getGameTime());
+            return new ProviderTurn(list, level().getGameTime(), key.supportsPushInputsToExternalInventory());
         });
     }
 
     static final class ProviderTurn {
-        final List<ICraftingProvider> providers;
-        private int cursor;
+        final List<ICraftingProvider> providers, wide, regular;
+        private int cursor, wideCursor;
 
-        ProviderTurn(List<ICraftingProvider> providers, long tick) {
+        ProviderTurn(List<ICraftingProvider> providers, long tick, boolean processing) {
             this.providers = providers;
-            if (!providers.isEmpty()) cursor = Math.floorMod(tick, providers.size());
+            wide = new ArrayList<>();
+            regular = new ArrayList<>();
+            for (var provider : providers) (processing && Hk3NexusWideBatch.supports(provider) ? wide : regular).add(provider);
+            if (!regular.isEmpty()) cursor = Math.floorMod(tick, regular.size());
+            if (!wide.isEmpty()) wideCursor = Math.floorMod(tick, wide.size());
+        }
+
+        ICraftingProvider nextWide() {
+            var provider = wide.get(wideCursor);
+            wideCursor = (wideCursor + 1) % wide.size();
+            return provider;
         }
 
         ICraftingProvider next() {
-            var provider = providers.get(cursor);
-            cursor = (cursor + 1) % providers.size();
+            var provider = regular.get(cursor);
+            cursor = (cursor + 1) % regular.size();
             return provider;
         }
     }
@@ -459,21 +469,26 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
 
     private static final BigInteger MAX_NATIVE_STOCK = BigInteger.valueOf(Long.MAX_VALUE);
     private static final int ALTERNATIVES_PER_PASS = 4;
+    private static final int INPUT_VARIANT_CAPTURE_LIMIT = 128;
     private static final int COST_SEARCH_PASSES = 4;
     private static final long COST_SEARCH_NANOS = 250_000_000L;
-    private static final Hk3ExactPlanner.SearchLimits SEARCH_LIMITS = new Hk3ExactPlanner.SearchLimits(128, 16, 32_768);
+    private static final Hk3ExactPlanner.SearchLimits SEARCH_LIMITS = new Hk3ExactPlanner.SearchLimits(512, 16, 32_768);
+    private static final Hk3ExactPlanner.SearchLimits FULL_SEARCH_LIMITS = new Hk3ExactPlanner.SearchLimits(
+            SEARCH_LIMITS.maxRouteAttempts() * 4, SEARCH_LIMITS.maxOrderAttempts(), SEARCH_LIMITS.maxSteps());
     private static final Hk3ExactPlanner.Limits PLAN_LIMITS = new Hk3ExactPlanner.Limits(
             SEARCH_LIMITS.maxSteps(), SEARCH_LIMITS.maxSteps() * 8);
 
     record Solved(BigInteger amount, Hk3ExactPlanner.DetailedResult<AEKey, IPatternDetails> plan) {}
-    private record CaptureRequest(AEKey key, boolean allowStock) {}
+    private record CaptureRequest(AEKey key, boolean allowStock, int optionLimit) {}
     private record CaptureCursor(Iterator<IPatternDetails> candidates, Iterator<Hk3ExactBoundPattern> variants) {}
 
     final class PlanningCapture {
         final Map<AEKey, BigInteger> stock = new LinkedHashMap<>();
         final Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> graph = new LinkedHashMap<>();
+        final Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> consumers = new HashMap<>();
         final Map<IPatternDetails, Hk3NexusRecipe> bindings = new LinkedHashMap<>();
         final Map<IPatternDetails, Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>> recipes = new LinkedHashMap<>();
+        Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> budgetGraph;
         final Set<AEKey> infiniteKeys;
         final Set<AEKey> conditionalKeys = new LinkedHashSet<>();
         final Map<IPatternDetails, Hk3ProbabilityOrderService.PatternOutputs> capturedChanceOutputs = new LinkedHashMap<>();
@@ -484,29 +499,31 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
         final Set<AEKey> stockLeaves = new LinkedHashSet<>();
         final Set<AEKey> comparisonShortages = new LinkedHashSet<>();
         final Set<AEKey> alternatives = new LinkedHashSet<>();
+        final Set<AEKey> shortageRoutes = new LinkedHashSet<>();
         final Set<AEKey> compared = new HashSet<>();
         Solved incumbent;
+        Set<IPatternDetails> partialRoute = Set.of();
         AEKey key, widening;
         Map<AEKey, BigInteger> overflowStock;
-        int edges, inspected, wideningLimit;
-        AEKey shortageRoute;
+        int edges, inspected, optionLimit;
+        AEKey costRoute;
         String rejection;
 
         final IActionSource stockSource;
         final AEKey target;
-        final long requested;
+        final BigInteger requested;
 
         PlanningCapture(Hk3NexusJob job) {
             stockSource = job.calculation != null ? job.calculation.source : source();
             target = job.target;
-            requested = Hk3NexusLedger.project(job.requested);
+            requested = job.requested;
             infiniteKeys = Hk3InfiniteSources.collect(grid().getStorageService().getInventory(), stockSource);
             enqueue(target);
         }
 
         private void enqueue(AEKey input) {
             if ((!infiniteKeys.contains(input) || input.equals(target)) && graph.putIfAbsent(input, List.of()) == null)
-                pending.addLast(new CaptureRequest(input, !input.equals(target)));
+                pending.addLast(new CaptureRequest(input, !input.equals(target), 1));
         }
 
         boolean step(long deadline, int maxSteps) {
@@ -520,6 +537,7 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                     if (pending.isEmpty()) return true;
                     var request = pending.removeFirst();
                     key = request.key();
+                    optionLimit = request.optionLimit();
                     var cursor = paused.remove(key);
                     if (cursor != null) {
                         candidates = cursor.candidates();
@@ -558,9 +576,9 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                     if (omitted.contains(key)) continue;
                 }
                 if (Hk3ExactBoundPattern.hasAlternatives(pattern)) {
-                    if (!key.equals(widening)) alternatives.add(key);
+                    if (optionLimit == 1) alternatives.add(key);
                     variants = Hk3ExactBoundPattern.alternativeCandidates((IMolecularAssemblerSupportedPattern) pattern, level(),
-                            key.equals(widening) ? SEARCH_LIMITS.maxRouteAttempts() : 1,
+                            optionLimit == 1 ? 1 : INPUT_VARIANT_CAPTURE_LIMIT,
                             resource -> Hk3NexusLedger.project(stock.computeIfAbsent(resource, this::readStock)));
                 } else if (addRecipe(pattern, omitted)) return true;
             }
@@ -572,11 +590,11 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
             if (recipe == null) {
                 var bound = new Hk3NexusRecipe(pattern, resource -> stock.computeIfAbsent(resource, this::readStock), omitted);
                 if (!bound.outputs.containsKey(key)) return !(pattern instanceof Hk3ExactBoundPattern) && rejectOutput();
-                Map<AEKey, Long> setup = Map.of();
+                Map<AEKey, BigInteger> setup = Map.of();
                 if (!bound.molecular() && pattern.supportsPushInputsToExternalInventory()
                         && java.util.Collections.disjoint(bound.inputs.keySet(), bound.outputs.keySet())
                         && bound.inputs.keySet().stream().anyMatch(Hk3NexusDispatch::setup)) {
-                    setup = bound.dispatch().plannedSetup(providers(pattern).providers, key.equals(target) ? requested : Long.MAX_VALUE);
+                    setup = bound.dispatch().plannedSetup(providers(pattern), key.equals(target) ? requested : Hk3NexusWideBatch.MAX);
                 }
                 recipe = new Hk3ExactPlanner.Recipe<>(pattern, bound.inputs, bound.outputs, BigInteger.ONE, setup);
                 if (!recipe.produces(key)) return false;
@@ -585,16 +603,18 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                 if (bindings.size() >= PLAN_LIMITS.maxNodes()) return reject("关联样板过多");
                 bindings.put(pattern, bound);
                 recipes.put(pattern, recipe);
-                bound.inputs.keySet().forEach(this::enqueue);
+                for (var input : bound.inputs.keySet()) {
+                    consumers.computeIfAbsent(input, k -> new ArrayList<>()).add(recipe);
+                    enqueue(input);
+                }
             }
             if (recipe.produces(key)) {
                 var options = graph.get(key);
                 if (!options.contains(recipe)) options.add(recipe);
-                boolean expanding = key.equals(widening);
-                if (!expanding || options.size() >= wideningLimit) {
+                if (options.size() >= optionLimit) {
                     if (candidates.hasNext() || variants.hasNext()) {
                         alternatives.add(key);
-                        if (expanding) paused.put(key, new CaptureCursor(candidates, variants));
+                        if (optionLimit > 1) paused.put(key, new CaptureCursor(candidates, variants));
                     }
                     candidates = java.util.Collections.emptyIterator();
                     variants = java.util.Collections.emptyIterator();
@@ -616,9 +636,21 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
 
         boolean openShortages(Set<AEKey> shortages) {
             for (var shortage : shortages) {
-                if (stockLeaves.remove(shortage)) pending.addLast(new CaptureRequest(shortage, false));
+                if (stockLeaves.remove(shortage)) pending.addLast(new CaptureRequest(shortage, false, 1));
             }
             return !pending.isEmpty();
+        }
+
+        private boolean missingRequiredInput(Set<AEKey> missing) {
+            if (!alternatives.isEmpty() || conditionalKeys.contains(target)) return false;
+            var options = graph.get(target);
+            if (options.isEmpty()) return false;
+            for (var input : options.get(0).inputs().keySet()) {
+                if (missing.contains(input) && stock.get(input).signum() == 0 && !conditionalKeys.contains(input)
+                        && options.stream().allMatch(recipe -> recipe.inputs().containsKey(input))
+                        && recipes.values().stream().noneMatch(recipe -> recipe.outputs().containsKey(input))) return true;
+            }
+            return false;
         }
 
         private boolean canWiden(Hk3ExactPlanner.Result<AEKey, IPatternDetails> result) {
@@ -626,77 +658,84 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                     && !result.missing().isEmpty() && conditionalKeys.containsAll(result.missing().keySet()));
         }
 
-        private AEKey shortageAlternative(Hk3ExactPlanner.Result<AEKey, IPatternDetails> result,
-                Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> consumers) {
-            return relatedAlternative(result, consumers, result.missing().keySet(), alternatives::contains);
-        }
-
-        private AEKey relatedAlternative(Hk3ExactPlanner.Result<AEKey, IPatternDetails> result,
-                Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> consumers,
+        private List<AEKey> relatedAlternatives(Hk3ExactPlanner.Result<AEKey, IPatternDetails> result,
                 Set<AEKey> sources, Predicate<AEKey> eligible) {
-            for (var source : sources) if (eligible.test(source)) return source;
-            if (result.batches().isEmpty()) return null;
-            if (consumers.isEmpty()) for (var recipe : recipes.values()) {
-                for (var input : recipe.inputs().keySet()) consumers.computeIfAbsent(input, key -> new ArrayList<>()).add(recipe);
-            }
-            var pending = new ArrayDeque<>(sources);
+            var related = new ArrayList<AEKey>();
+            var queue = new ArrayDeque<>(sources);
             var seen = new HashSet<>(sources);
-            while (!pending.isEmpty()) {
-                for (var recipe : consumers.getOrDefault(pending.removeFirst(), List.of())) {
+            while (!queue.isEmpty()) {
+                var input = queue.removeFirst();
+                if (eligible.test(input)) related.add(input);
+                for (var recipe : consumers.getOrDefault(input, List.of())) {
                     if (!result.batches().containsKey(recipe.id())) continue;
                     for (var output : recipe.outputs().keySet()) {
-                        if (!recipe.produces(output) || !seen.add(output)) continue;
-                        if (eligible.test(output)) return output;
-                        pending.addLast(output);
+                        if (recipe.produces(output) && seen.add(output)) queue.addLast(output);
                     }
                 }
             }
-            return null;
+            return related;
         }
 
-        boolean widen() {
-            if (shortageRoute == null) return false;
-            widening = shortageRoute;
-            if (alternatives.remove(widening)) {
-                wideningLimit = graph.get(widening).size() + ALTERNATIVES_PER_PASS;
-                pending.addLast(new CaptureRequest(widening, false));
-            }
+        private void queueCandidates(AEKey output) {
+            if (alternatives.remove(output))
+                pending.addLast(new CaptureRequest(output, false, graph.get(output).size() + ALTERNATIVES_PER_PASS));
+        }
+
+        boolean widenShortages() {
+            shortageRoutes.forEach(this::queueCandidates);
+            return !pending.isEmpty();
+        }
+
+        boolean widenCost() {
+            if (costRoute == null) return false;
+            widening = costRoute;
+            queueCandidates(widening);
             return true;
         }
 
-        private AEKey costAlternative(Solved solved,
-                Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> consumers) {
+        private AEKey costAlternative(Solved solved) {
             if (compared.size() >= COST_SEARCH_PASSES) return null;
             var result = solved.plan().result();
             var largest = result.batches().entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow();
             if (largest.getValue().compareTo(solved.amount()) <= 0) return null;
-            return relatedAlternative(result, consumers, recipes.get(largest.getKey()).outputs().keySet(),
-                    key -> !compared.contains(key) && (alternatives.contains(key) || graph.getOrDefault(key, List.of()).size() > 1));
+            return relatedAlternatives(result, recipes.get(largest.getKey()).outputs().keySet(),
+                    key -> !compared.contains(key) && (alternatives.contains(key) || graph.getOrDefault(key, List.of()).size() > 1))
+                    .stream().findFirst().orElse(null);
+        }
+
+        private Hk3ExactPlanner.SearchLimits searchLimits() {
+            return alternatives.isEmpty() && incumbent == null ? FULL_SEARCH_LIMITS : SEARCH_LIMITS;
         }
 
         private Hk3ExactPlanner.CapturedNexus<AEKey, IPatternDetails> solver(
                 Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> snapshot,
                 Predicate<Hk3ExactPlanner.Result<AEKey, IPatternDetails>> expand, BooleanSupplier stop) {
             return Hk3ExactPlanner.capturedNexus(target, stock, infiniteKeys, snapshot, List.of(),
-                    edges, PLAN_LIMITS, SEARCH_LIMITS, conditionalKeys, stockLeaves, expand, stop);
+                    edges, PLAN_LIMITS, searchLimits(), conditionalKeys, stockLeaves, expand, stop);
         }
 
         Solved solve(BigInteger amount, boolean craftLess, long deadline) {
             BooleanSupplier stop = () -> Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline;
+            var depths = incumbent == null ? Hk3ExactPlanner.startupDepths(recipes.values(), consumers, stock, infiniteKeys)
+                    : Map.<IPatternDetails, Integer>of();
             Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> snapshot = new LinkedHashMap<>();
-            var preferred = incumbent == null ? Map.<IPatternDetails, BigInteger>of() : incumbent.plan().result().batches();
+            var preferred = incumbent == null ? partialRoute : incumbent.plan().result().batches().keySet();
             var preferSelected = Comparator.comparing((Hk3ExactPlanner.Recipe<AEKey, IPatternDetails> option) ->
-                    !preferred.containsKey(option.id()));
+                    !preferred.contains(option.id()));
             graph.forEach((key, options) -> {
                 if (stockLeaves.contains(key)) return;
                 List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>> ordered = options.isEmpty() ? List.of() : new ArrayList<>(options);
-                if (!preferred.isEmpty() && ordered.size() > 1)
-                    ordered.sort(key.equals(widening) ? preferSelected.reversed() : preferSelected);
+                if (ordered.size() > 1) {
+                    if (incumbent == null) ordered.sort(Comparator
+                            .comparingInt((Hk3ExactPlanner.Recipe<AEKey, IPatternDetails> option) ->
+                                    depths.getOrDefault(option.id(), Integer.MAX_VALUE)).thenComparing(preferSelected));
+                    else ordered.sort(key.equals(widening) ? preferSelected.reversed() : preferSelected);
+                }
                 snapshot.put(key, ordered);
             });
-            shortageRoute = null;
+            costRoute = null;
+            shortageRoutes.clear();
             comparisonShortages.clear();
-            Map<AEKey, List<Hk3ExactPlanner.Recipe<AEKey, IPatternDetails>>> consumers = new HashMap<>();
             if (incumbent != null) {
                 var best = incumbent;
                 for (var option : snapshot.get(widening)) {
@@ -711,33 +750,39 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                         result.missing().keySet().stream().filter(stockLeaves::contains).forEach(comparisonShortages::add);
                     }
                 }
-                if (comparisonShortages.isEmpty() && !stop.getAsBoolean()) shortageRoute = costAlternative(best, consumers);
+                if (comparisonShortages.isEmpty() && !stop.getAsBoolean()) costRoute = costAlternative(best);
                 return best;
             }
             var solver = solver(snapshot, result -> {
                 if (!canWiden(result)) return false;
-                shortageRoute = shortageAlternative(result, consumers);
-                return shortageRoute != null;
+                shortageRoutes.addAll(relatedAlternatives(result, result.missing().keySet(), alternatives::contains));
+                return !shortageRoutes.isEmpty();
             }, stop);
             var full = solver.solve(amount, true);
             var result = full.result();
             var best = new Solved(amount, full);
+            if (result.status() == Hk3ExactPlanner.Status.BUDGET_EXCEEDED && alternatives.isEmpty()) budgetGraph = snapshot;
             if (result.successful()) {
-                shortageRoute = stop.getAsBoolean() ? null : costAlternative(best, consumers);
+                costRoute = stop.getAsBoolean() ? null : costAlternative(best);
                 return best;
             }
             if (result.status() == Hk3ExactPlanner.Status.CANCELLED
                     || result.missing().keySet().stream().anyMatch(stockLeaves::contains)) return best;
-            if (shortageRoute == null && canWiden(result)) {
-                shortageRoute = shortageAlternative(result, consumers);
-                if (shortageRoute == null) shortageRoute = full.cycleRecipes().stream()
-                        .flatMap(id -> recipes.get(id).outputs().keySet().stream())
-                        .filter(alternatives::contains).findFirst().orElse(null);
-                if (shortageRoute == null && (result.status() == Hk3ExactPlanner.Status.UNSUPPORTED
-                        || result.status() == Hk3ExactPlanner.Status.BUDGET_EXCEEDED)
-                        && alternatives.contains(target)) shortageRoute = target;
+            if (result.status() == Hk3ExactPlanner.Status.BUDGET_EXCEEDED) {
+                // 预算用完后，补读其他分支的候选再算。
+                shortageRoutes.addAll(alternatives);
+            } else if (shortageRoutes.isEmpty() && canWiden(result)) {
+                shortageRoutes.addAll(relatedAlternatives(result, result.missing().keySet(), alternatives::contains));
+                if (shortageRoutes.isEmpty()) full.cycleRecipes().stream()
+                        .flatMap(id -> recipes.get(id).outputs().keySet().stream()).filter(alternatives::contains)
+                        .forEach(shortageRoutes::add);
+                if (shortageRoutes.isEmpty() && result.status() == Hk3ExactPlanner.Status.MISSING_INPUT)
+                    shortageRoutes.addAll(alternatives);
+                if (shortageRoutes.isEmpty() && result.status() == Hk3ExactPlanner.Status.UNSUPPORTED
+                        && alternatives.contains(target)) shortageRoutes.add(target);
             }
-            if (!craftLess || result.status() != Hk3ExactPlanner.Status.MISSING_INPUT || shortageRoute != null) return best;
+            if (!craftLess || amount.equals(BigInteger.ONE) || result.status() != Hk3ExactPlanner.Status.MISSING_INPUT
+                    || !shortageRoutes.isEmpty() || missingRequiredInput(result.missing().keySet())) return best;
             var low = BigInteger.ONE;
             var high = amount.subtract(BigInteger.ONE);
             while (low.compareTo(high) <= 0 && !stop.getAsBoolean()) {
@@ -768,15 +813,15 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
                         job.capture = captured;
                         return;
                     }
-                    if (captured.widen()) {
+                    if (captured.widenCost()) {
                         captured.compared.add(captured.widening);
                         job.capture = captured;
                         return;
                     }
                 } else {
-                    captured.widening = null;
                     if (result.result().status() != Hk3ExactPlanner.Status.CANCELLED
-                            && (captured.openShortages(result.result().missing().keySet()) || captured.widen())) {
+                            && (captured.openShortages(result.result().missing().keySet()) || captured.widenShortages())) {
+                        captured.partialRoute = result.result().batches().keySet();
                         rememberCycleDiagnostics(job, captured, result);
                         rememberPreview(job, captured, result, false);
                         job.capture = captured;
@@ -907,12 +952,15 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
             rememberPreview(job, captured, detailed, status == Hk3ExactPlanner.Status.MISSING_INPUT);
             if (job.calculation != null && status == Hk3ExactPlanner.Status.BUDGET_EXCEEDED) {
                 var result = detailed.result();
+                if (captured.budgetGraph != null) Hk3NexusPlanReplay.save(job.target, job.requested, captured.budgetGraph,
+                        captured.stock, captured.infiniteKeys, captured.conditionalKeys, captured.stockLeaves,
+                        captured.edges, PLAN_LIMITS, captured.searchLimits());
                 var shortages = result.missing().entrySet().stream().limit(8).map(entry ->
                         entry.getKey().getDisplayName().getString() + " × " + entry.getValue()).toList();
                 com.mojang.logging.LogUtils.getLogger().warn(
-                        "天枢规划未完成：{} × {}，{}，本轮尝试 {}，图 {} 项 / {} 边，候选缺口 {}",
+                        "天枢规划未完成：{} × {}，{}，本轮尝试 {}，图 {} 项 / {} 边，仍有样板候选的材料 {} 项，候选缺口 {}",
                         job.target.getDisplayName().getString(), job.requested, result.reason(), detailed.routeAttempts(),
-                        result.visitedNodes(), result.visitedEdges(), shortages);
+                        result.visitedNodes(), result.visitedEdges(), captured.alternatives.size(), shortages);
             }
             if (job.missingPreview != null) job.bytes = job.missingPreview.exactBytes;
             boolean missing = detailed.result().status() == Hk3ExactPlanner.Status.MISSING_INPUT || !job.probabilityNeeds.isEmpty();
@@ -1006,8 +1054,8 @@ public final class Hk3NexusCrafting implements ICraftingProvider {
             plan.patternTimes().forEach((pattern, count) -> Hk3ExactScaledPattern.mergeExternalTask(counts, pattern, BigInteger.valueOf(count)));
         }
         for (var entry : job.reservation.entrySet()) {
-            if (available(entry.getKey()).compareTo(entry.getValue()) < 0)
-                return CraftingSubmitResult.missingIngredient(new GenericStack(entry.getKey(), Hk3NexusLedger.project(entry.getValue())));
+            var missing = missingAmount(entry.getKey(), entry.getValue());
+            if (missing.signum() > 0) return CraftingSubmitResult.missingIngredient(new GenericStack(entry.getKey(), Hk3NexusLedger.project(missing)));
         }
         counts.forEach((pattern, count) -> job.tasks.put(new Hk3NexusRecipe(pattern, this::available), count));
         job.totalOperations = job.tasks.values().stream().reduce(BigInteger.ZERO, BigInteger::add);

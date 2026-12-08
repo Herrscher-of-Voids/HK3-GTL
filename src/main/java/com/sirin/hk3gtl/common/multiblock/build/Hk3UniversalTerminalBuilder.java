@@ -577,8 +577,6 @@ public final class Hk3UniversalTerminalBuilder {
                 }
                 BlockState expected = prepared.state();
                 BlockState present = chunk.getBlockState(pos);
-                if(!dismantle && (Hk3BuildState.matches(present,expected)||pos.equals(center)))
-                    if(plan.captureFarView())com.sirin.hk3gtl.common.farview.Hk3FarViewData.observe(level,pos,present);
                 if (dismantle) {
                     if (removal.matches(plan,index,pos,present,expected)) {
                         if (!removal.permitted(ownerPlayer,pos,present)) { pause("无权拆除：" + pos.toShortString()); return; }
@@ -597,7 +595,10 @@ public final class Hk3UniversalTerminalBuilder {
                     advance(); continue;
                 }
                 // 主控已由valid()验证身份与朝向，模板锚点可能仍是原建筑方块。
-                if (!pos.equals(center) && !Hk3BuildState.matches(present,expected)) {
+                boolean matches = pos.equals(center) || Hk3BuildState.matches(plan,index,present,expected);
+                if (matches && plan.captureFarView())
+                    com.sirin.hk3gtl.common.farview.Hk3FarViewData.observe(level,pos,present);
+                if (!matches) {
                     if (com.sirin.hk3gtl.common.multiblock.pattern.Hk3InterfacePredicates.isInterface(present)
                             && plan.isMachinePartSlot(plan.x(index), plan.y(index), plan.z(index))) {
                         if(plan.captureFarView())com.sirin.hk3gtl.common.farview.Hk3FarViewData.observe(level,pos,present);
@@ -638,7 +639,7 @@ public final class Hk3UniversalTerminalBuilder {
                             } else if (JOBS.get(level.getServer()) != this || !validFast(ownerPlayer,n)) {
                                 rollbackMessage = "建造在放置回调中被取消或控制器状态改变，该格已回退。";
                                 stop = true;
-                            } else if (!Hk3BuildState.matches(chunk.getBlockState(pos),expected))
+                            } else if (!Hk3BuildState.matches(plan,index,chunk.getBlockState(pos),expected))
                                 rollbackMessage = "放置后方块状态不符，已退还该格材料。";
                             else if (ownerPlayer.isCreative() && plan.tag(index) != null) {
                                 var entity = level.getBlockEntity(pos);

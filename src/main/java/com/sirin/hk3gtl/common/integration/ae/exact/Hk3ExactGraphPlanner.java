@@ -21,6 +21,8 @@ import static com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner.*;
 /** 独立的守恒图规划：共享多产物、有限路线与可制种、可按库存承担周转损耗的循环。 */
 final class Hk3ExactGraphPlanner<K, R> {
     private static final BigInteger ZERO = BigInteger.ZERO;
+    private static final BigInteger MATERIAL_SCALE = BigInteger.valueOf(1_000_000);
+    private static final int CAPTURE_REPAIR_ATTEMPTS = 8;
     private final Map<K, BigInteger> targets;
     private final Map<K, BigInteger> inventory;
     private final Set<K> infinite;
@@ -88,7 +90,19 @@ final class Hk3ExactGraphPlanner<K, R> {
     }
     private record Groups<R>(List<R> order, Map<R, List<R>> cycles, Map<R, List<R>> feedback) {}
     private record Layout<K, R>(Route<K, R> route, Groups<R> groups, List<K> branching) {}
-    private record Repair<K>(Map<K, Integer> decision, List<K> branches) {}
+    private static final class Repair<K> {
+        final Map<K, Integer> decision;
+        final List<K> branches;
+        final Map<K, BigInteger> missing;
+        int branch, index = 1, limit = 2;
+
+        Repair(Map<K, Integer> decision, List<K> branches, Map<K, BigInteger> missing) {
+            this.decision = Map.copyOf(decision);
+            this.branches = branches;
+            this.missing = missing;
+        }
+    }
+    private record RepairScope<K>(List<K> branches, boolean exhaustive) {}
     private record Loss(BigInteger tail, BigInteger floor) {}
     private record Proof<K, R>(List<R> order, Map<K, BigInteger> seed, DetailedResult<K, R> startup) {}
     private static final class OrderBudget {
@@ -198,83 +212,121 @@ final class Hk3ExactGraphPlanner<K, R> {
             boolean repairing = (inferredChoices != null || seedRouteBudget != null) && focusLimit >= 4;
             Map<Map<K, Integer>, Set<K>> tried = repairing ? new HashMap<>() : Map.of();
             int repairUntil = (attempts + focusLimit) / 2;
-            Repair<K> repair = null;
+            var repairs = new ArrayDeque<Repair<K>>();
+            boolean completeRepairs = repairing && inferredChoices != null;
+            Set<K> coupled = new HashSet<>(probabilitySources);
+            if (completeRepairs) for (var options : choices.values()) for (var option : options) {
+                if (option.outputs().size() > 1) coupled.addAll(option.outputs().keySet());
+            }
             DetailedResult<K, R> firstMissing = null, firstUnsupported = null, firstBudget = null, firstRejected = null;
+            DetailedResult<K, R> expandable = null, last = null;
+            int expandAt = Integer.MAX_VALUE;
             while (true) {
                 check();
-                boolean duplicate = !repairing && tried.containsKey(decision);
-                if (!duplicate) {
-                    if (seedRouteBudget != null && attempts > 0) seedRouteBudget.take();
-                    attempts++;
-                }
                 routeNeedsCycle = false;
                 routeCycleRecipes.clear();
                 boolean firstRoute = decision.isEmpty() && prepared != null;
                 var layout = firstRoute ? prepared.firstRoute : null;
                 List<K> branching = layout == null ? new ArrayList<>() : layout.branching();
-                DetailedResult<K, R> result = null;
                 Route<K, R> route = null;
+                Halt selectionFailure = null;
                 try {
                     route = layout == null ? select(decision, branching) : layout.route();
-                    if (!duplicate) {
+                } catch (Halt failure) {
+                    if (failure.status == Status.CANCELLED) throw failure;
+                    selectionFailure = failure;
+                }
+                // 换掉上游样板后，已不再进入的分支不能算作新路线。
+                if (!tried.isEmpty() && !decision.isEmpty()) decision.keySet().retainAll(new HashSet<>(branching));
+                Set<K> inactive = tried.get(decision);
+                if (inactive == null) {
+                    if (attempts >= search.maxRouteAttempts()) {
+                        if (expandable != null) return withAttempts(expandable);
+                        return budgetPreview(firstMissing == null ? last : firstMissing, "候选路线搜索已达上限");
+                    }
+                    if (seedRouteBudget != null && attempts > 0) seedRouteBudget.take();
+                    attempts++;
+                    DetailedResult<K, R> result;
+                    try {
+                        if (selectionFailure != null) throw selectionFailure;
                         var groups = layout == null ? groups(route) : layout.groups();
                         if (firstRoute && layout == null) prepared.firstRoute = new Layout<>(route, groups, branching);
                         result = solve(route, groups, keepAcyclicSteps);
+                    } catch (Halt failure) {
+                        if (failure.status == Status.CANCELLED) throw failure;
+                        result = failed(failure.status, failure.getMessage());
                     }
-                } catch (Halt failure) {
-                    if (failure.status == Status.CANCELLED) throw failure;
-                    if (!duplicate) result = failed(failure.status, failure.getMessage());
-                }
-                if (result == null) {
-                    if (advance(decision, branching, tried.get(decision))) continue;
-                    break;
-                }
-                if (result.result().successful()) {
-                    boolean accepted = acceptance.test(result);
-                    check();
-                    if (accepted) return result;
-                    result = failed(Status.REJECTED, "库存可行路线均未通过调用方接纳条件");
-                }
-                if (result.result().status() == Status.MISSING_INPUT) {
-                    if (!Collections.disjoint(result.result().missing().keySet(), deferredStock)
-                            || !repairing && expandShortage.test(result.result())) return result;
-                    if (betterMissing(result, firstMissing)) {
-                        firstMissing = result;
-                        if (repairing && attempts < repairUntil)
-                            repair = new Repair<>(Map.copyOf(decision), repairBranches(result, route, branching));
+                    if (result.result().successful()) {
+                        boolean accepted = acceptance.test(result);
+                        check();
+                        if (accepted) return result;
+                        result = failed(Status.REJECTED, "库存可行路线均未通过调用方接纳条件");
                     }
-                }
-                if (result.result().status() == Status.BUDGET_EXCEEDED && firstBudget == null) {
-                    firstBudget = result;
-                    if (repairing && repair == null && attempts < repairUntil)
-                        repair = new Repair<>(Map.copyOf(decision), repairBranches(result, route, branching));
-                }
-                if (result.result().status() == Status.UNSUPPORTED && firstUnsupported == null) firstUnsupported = result;
-                if (result.result().status() == Status.REJECTED && firstRejected == null) firstRejected = result;
-                Set<K> inactive = Set.of();
-                if (result.result().status() == Status.MISSING_INPUT && !result.result().leafDemand().isEmpty()) {
-                    inactive = new HashSet<>();
-                    var batches = result.result().batches();
-                    for (K key : branching) {
-                        R producer = route.producer().get(key);
-                        if (producer == null || !batches.containsKey(producer)) inactive.add(key);
+                    last = result;
+                    var status = result.result().status();
+                    var missing = result.result().missing();
+                    if (status == Status.MISSING_INPUT) {
+                        if (!Collections.disjoint(missing.keySet(), deferredStock)) return result;
+                        if (expandable == null && expandShortage.test(result.result())) {
+                            if (!repairing) return result;
+                            expandable = result;
+                            expandAt = attempts + CAPTURE_REPAIR_ATTEMPTS;
+                        }
+                        // 共同缺口只用于剪枝；确认页需要这条路线扣完库存后的整张缺料单。
+                        if ((firstMissing == null || firstMissing.result().leafDemand().isEmpty()) && expandable == null
+                                && inferredChoices != null && repairing && !branching.isEmpty()
+                                && !result.result().leafDemand().isEmpty()
+                                && (hasSharedShortage(prepared.firstRoute, coupled) || hasAlternativeShortage(missing.keySet(), coupled)))
+                            return result;
+                        if (betterMissing(result, firstMissing)) firstMissing = result;
+                    }
+                    if (status == Status.BUDGET_EXCEEDED && firstBudget == null) firstBudget = result;
+                    if (status == Status.UNSUPPORTED && firstUnsupported == null) firstUnsupported = result;
+                    if (status == Status.REJECTED && firstRejected == null) firstRejected = result;
+                    inactive = Set.of();
+                    if (status == Status.MISSING_INPUT && !result.result().leafDemand().isEmpty()) {
+                        inactive = new HashSet<>();
+                        var batches = result.result().batches();
+                        for (K key : branching) {
+                            R producer = route.producer().get(key);
+                            if (producer == null || !batches.containsKey(producer)) inactive.add(key);
+                        }
+                    }
+                    if (repairing) {
+                        tried.put(Map.copyOf(decision), inactive);
+                        boolean ordinary = status == Status.MISSING_INPUT && !result.result().leafDemand().isEmpty()
+                                && !result.orderedExecutionRequired();
+                        completeRepairs &= ordinary;
+                        if ((attempts < repairUntil || completeRepairs && expandable == null)
+                                && (status == Status.MISSING_INPUT || !result.cycleRecipes().isEmpty())) {
+                            var scope = repairBranches(result, route, branching, decision.keySet(), ordinary && inferredChoices != null, coupled);
+                            completeRepairs &= scope.exhaustive();
+                            var related = scope.branches();
+                            if (!related.isEmpty()) {
+                                var parent = repairs.peekFirst();
+                                var repair = new Repair<>(decision, related, missing);
+                                if (parent == null || improvesMissing(missing, parent.missing)) repairs.addFirst(repair);
+                                else repairs.addLast(repair);
+                            }
+                        }
                     }
                 }
                 if (repairing) {
-                    tried.put(Map.copyOf(decision), inactive);
-                    var next = repair != null && attempts < repairUntil ? nextRepair(repair, tried) : null;
-                    if (next != null) {
-                        decision = next;
-                        continue;
+                    if (attempts < expandAt && (attempts < repairUntil || completeRepairs && expandable == null)) {
+                        var next = nextRepair(repairs, tried);
+                        if (next != null) {
+                            decision = next;
+                            continue;
+                        }
                     }
-                    if (firstMissing != null && expandShortage.test(firstMissing.result())) return withAttempts(firstMissing);
+                    if (expandable != null) return withAttempts(expandable);
+                    if (completeRepairs) return withAttempts(firstMissing);
                     repairing = false;
+                    repairs.clear();
                     decision.clear();
-                    if (attempts < search.maxRouteAttempts()) continue;
+                    continue;
                 }
                 if (!advance(decision, branching, inactive)) break;
-                if (attempts >= search.maxRouteAttempts())
-                    return budgetPreview(firstMissing == null ? result : firstMissing, "候选路线搜索已达上限");
             }
             if (firstBudget != null) return budgetPreview(firstMissing == null ? firstBudget : firstMissing,
                     firstBudget.result().reason());
@@ -282,6 +334,107 @@ final class Hk3ExactGraphPlanner<K, R> {
                     : (firstMissing == null ? firstUnsupported : firstMissing);
             return withAttempts(chosen);
         } catch (Halt failure) { return failed(failure.status, failure.getMessage()); }
+    }
+
+    // 各备选样板都需要的数量才向下累加。副产物、概率供料和未展开的库存均按免费供应估计。
+    private boolean hasSharedShortage(Layout<K, R> layout, Set<K> coupled) {
+        if (layout == null) return false;
+        Map<K, BigInteger> demand = new LinkedHashMap<>(targets);
+        for (R id : layout.groups().order()) {
+            check();
+            if (layout.groups().cycles().containsKey(id)) continue;
+            var recipe = layout.route().recipes().get(id);
+            if (recipe.outputs().size() != 1) continue;
+            K output = recipe.outputs().keySet().iterator().next();
+            var needed = demand.remove(output);
+            if (needed == null || coupled.contains(output) || deferredStock.contains(output)) continue;
+            if (!targets.containsKey(output)) needed = needed.subtract(available(output, needed));
+            if (needed.signum() <= 0) continue;
+            var options = candidates(output);
+            for (K key : recipe.inputs().keySet()) {
+                if (key.equals(output) || coupled.contains(key) || infinite.contains(key) || deferredStock.contains(key)) continue;
+                BigInteger least = null;
+                for (var option : options) {
+                    var count = option.inputs().get(key);
+                    var batch = option.inputBatchSizes().getOrDefault(key, BigInteger.ONE);
+                    if (count == null || batch.signum() == 0) { least = ZERO; break; }
+                    // 允许混用不同批量的样板，按单位产出的最低耗料计算下界。
+                    var amount = ceil(needed.multiply(count), option.outputs().get(output).multiply(batch));
+                    least = least == null ? amount : least.min(amount);
+                }
+                if (least != null) add(demand, key, least);
+            }
+        }
+        for (var entry : demand.entrySet()) {
+            K key = entry.getKey();
+            if (!coupled.contains(key) && !deferredStock.contains(key) && candidates(key).isEmpty()
+                    && available(key, entry.getValue()).compareTo(entry.getValue()) < 0) return true;
+        }
+        return false;
+    }
+
+    // 把各样板的投入折算成同一种基础材料；副产物、未展开材料与尚未算到的循环依赖按免费供应估计。
+    private boolean hasAlternativeShortage(Set<K> shortages, Set<K> coupled) {
+        Set<K> seen = new HashSet<>(coupled);
+        seen.addAll(deferredStock);
+        seen.addAll(infinite);
+        var materials = shortages.stream().filter(key -> !seen.contains(key) && candidates(key).isEmpty()).toList();
+        if (materials.isEmpty()) return false;
+
+        List<K> order = new ArrayList<>();
+        var pending = new ArrayDeque<Map.Entry<K, Iterator<K>>>();
+        for (K target : targets.keySet()) {
+            if (!seen.add(target)) continue;
+            pending.push(costInputs(target));
+            while (!pending.isEmpty()) {
+                check();
+                var frame = pending.peek();
+                if (frame.getValue().hasNext()) {
+                    K input = frame.getValue().next();
+                    if (seen.add(input) && !candidates(input).isEmpty()) pending.push(costInputs(input));
+                } else order.add(pending.pop().getKey());
+            }
+        }
+        for (K material : materials) {
+            if (!seen.contains(material)) continue;
+            Map<K, BigInteger> cost = new HashMap<>();
+            cost.put(material, MATERIAL_SCALE);
+            var credit = stock(material).multiply(MATERIAL_SCALE);
+            for (K output : order) {
+                check();
+                BigInteger least = null;
+                for (var recipe : candidates(output)) {
+                    var inputCost = ZERO;
+                    for (var input : recipe.inputs().entrySet()) {
+                        var price = cost.get(input.getKey());
+                        if (price == null) continue;
+                        var batch = recipe.inputBatchSizes().getOrDefault(input.getKey(), BigInteger.ONE);
+                        if (batch.signum() > 0) inputCost = inputCost.add(price.multiply(input.getValue()).divide(batch));
+                    }
+                    var unitCost = inputCost.divide(recipe.outputs().get(output));
+                    least = least == null ? unitCost : least.min(unitCost);
+                    if (least.signum() == 0) break;
+                }
+                if (least.signum() == 0) continue;
+                cost.put(output, least);
+                credit = credit.add(stock(output).multiply(least));
+            }
+            var needed = ZERO;
+            for (var target : targets.entrySet())
+                needed = needed.add(target.getValue().multiply(cost.getOrDefault(target.getKey(), ZERO)));
+            if (needed.compareTo(credit) > 0) return true;
+        }
+        return false;
+    }
+
+    private Map.Entry<K, Iterator<K>> costInputs(K output) {
+        return Map.entry(output, candidates(output).stream().flatMap(recipe -> recipe.inputs().keySet().stream()).iterator());
+    }
+
+    private boolean improvesMissing(Map<K, BigInteger> missing, Map<K, BigInteger> previous) {
+        return !missing.isEmpty() && (previous.isEmpty() || missing.size() < previous.size()
+                || !missing.equals(previous) && missing.keySet().equals(previous.keySet())
+                && missing.entrySet().stream().allMatch(entry -> entry.getValue().compareTo(previous.get(entry.getKey())) <= 0));
     }
 
     private DetailedResult<K, R> withAttempts(DetailedResult<K, R> plan) {
@@ -327,18 +480,39 @@ final class Hk3ExactGraphPlanner<K, R> {
         return candidate.result().logicalBytes().compareTo(current.result().logicalBytes()) < 0;
     }
 
-    private List<K> repairBranches(DetailedResult<K, R> failed, Route<K, R> route, List<K> branching) {
-        if (branching.isEmpty()) return List.of();
+    private RepairScope<K> repairBranches(DetailedResult<K, R> failed, Route<K, R> route, List<K> branching,
+            Set<K> fixed, boolean ordinary, Set<K> coupled) {
         var branchKeys = new HashSet<>(branching);
+        branchKeys.removeAll(fixed);
         var result = failed.result();
         var cycles = new HashSet<>(failed.cycleRecipes());
-        Map<K, List<Recipe<K, R>>> consumers = new java.util.HashMap<>();
+        Map<K, List<Recipe<K, R>>> consumers = new HashMap<>();
         for (var recipe : route.recipes().values()) {
             if (!result.batches().containsKey(recipe.id()) && !cycles.contains(recipe.id())) continue;
             for (K input : recipe.inputs().keySet()) consumers.computeIfAbsent(input, key -> new ArrayList<>()).add(recipe);
         }
-        var pending = new ArrayDeque<>(result.missing().keySet());
-        var seen = new HashSet<>(result.missing().keySet());
+        Set<K> missing = result.missing().keySet();
+        boolean exhaustive = false;
+        if (ordinary) {
+            // 副产物或概率供料可能减少本支及其下层的消耗，不能以这些缺口排除其他路线。
+            var uncertain = new HashSet<>(coupled);
+            var pending = new ArrayDeque<>(coupled);
+            while (!pending.isEmpty()) {
+                check();
+                R id = route.producer().get(pending.removeFirst());
+                if (id == null || !result.batches().containsKey(id)) continue;
+                for (K input : route.recipes().get(id).inputs().keySet())
+                    if (uncertain.add(input)) pending.addLast(input);
+            }
+            for (K key : missing) if (!uncertain.contains(key)) {
+                missing = Set.of(key);
+                exhaustive = true;
+                break;
+            }
+        }
+        if (branchKeys.isEmpty()) return new RepairScope<>(List.of(), exhaustive);
+        var pending = new ArrayDeque<>(missing);
+        var seen = new HashSet<>(missing);
         for (R id : failed.cycleRecipes()) {
             var recipe = route.recipes().get(id);
             for (K output : recipe.outputs().keySet())
@@ -352,17 +526,28 @@ final class Hk3ExactGraphPlanner<K, R> {
             for (var recipe : consumers.getOrDefault(key, List.of())) for (K output : recipe.outputs().keySet())
                 if (recipe.id().equals(route.producer().get(output)) && seen.add(output)) pending.addLast(output);
         }
-        return related;
+        return new RepairScope<>(related, exhaustive);
     }
 
-    private Map<K, Integer> nextRepair(Repair<K> repair, Map<Map<K, Integer>, Set<K>> tried) {
-        for (int index = 0, limit = 1; index < limit; index++) for (K key : repair.branches()) {
+    private Map<K, Integer> nextRepair(ArrayDeque<Repair<K>> repairs, Map<Map<K, Integer>, Set<K>> tried) {
+        while (!repairs.isEmpty()) {
+            check();
+            var repair = repairs.peek();
+            if (repair.index == repair.limit) {
+                repairs.pop();
+                continue;
+            }
+            K key = repair.branches.get(repair.branch++);
+            int index = repair.index;
             int count = pathCount(key, candidates(key).size());
-            limit = Math.max(limit, count);
-            if (index >= count || index == repair.decision().getOrDefault(key, 0)) continue;
-            var next = new LinkedHashMap<>(repair.decision());
-            if (index == 0) next.remove(key);
-            else next.put(key, index);
+            repair.limit = Math.max(repair.limit, count);
+            if (repair.branch == repair.branches.size()) {
+                repair.branch = 0;
+                repair.index++;
+            }
+            if (index >= count) continue;
+            var next = new LinkedHashMap<>(repair.decision);
+            next.put(key, index);
             if (!tried.containsKey(next)) return next;
         }
         return null;
@@ -663,7 +848,7 @@ final class Hk3ExactGraphPlanner<K, R> {
                 for (int i = starts.size() - 1; i >= 0; i--) execution.add(starts.get(i));
             }
             var returns = route.hasReturns() && rounds.signum() > 0
-                    ? carryReturns(cyclic ? order : List.of(id), route, cyclic ? outputs : Set.of(), rounds, demand) : Set.<K>of();
+                    ? carryReturns(cyclic ? order : List.of(id), route, cyclic ? outputs : Set.of(), rounds, demand, surplus) : Set.<K>of();
             if (!returns.isEmpty()) ordered = true;
             if (rounds.signum() > 0) for (int part = 0; part < parts; part++) {
                 R member = cyclic ? group.get(part) : id;
@@ -704,12 +889,13 @@ final class Hk3ExactGraphPlanner<K, R> {
         }
         if (keepSteps) Collections.reverse(execution);
         return new DetailedResult<>(result(missing.isEmpty() ? Status.SUCCESS : Status.MISSING_INPUT,
-                missing.isEmpty() ? "守恒规划与压缩执行顺序已证明" : "外部原料不足；执行证书仅供诊断",
+                missing.isEmpty() ? "守恒规划与压缩执行顺序已证明" : ROUTE_SHORTAGE,
                 batches, stock, demand, missing, surplus, bytes), execution, seeds, ordered, attempts,
                 List.copyOf(routeCycleRecipes));
     }
 
-    private Set<K> carryReturns(List<R> order, Route<K, R> route, Set<K> internal, BigInteger rounds, Map<K, BigInteger> demand) {
+    private Set<K> carryReturns(List<R> order, Route<K, R> route, Set<K> internal, BigInteger rounds,
+            Map<K, BigInteger> demand, Map<K, BigInteger> surplus) {
         Map<K, BigInteger> balance = new LinkedHashMap<>();
         for (R id : order) {
             var recipe = route.recipes().get(id);
@@ -733,8 +919,11 @@ final class Hk3ExactGraphPlanner<K, R> {
         // 周转件只需满足批内最大投入及最后一批前的累计损耗。
         balance.forEach((key, gain) -> {
             var loss = gain.negate();
-            var required = seed.get(key).add(loss.multiply(rounds.subtract(BigInteger.ONE)));
-            demand.put(key, demand.getOrDefault(key, ZERO).add(loss.multiply(rounds)).max(required));
+            var required = seed.get(key).max(ZERO).add(loss.max(ZERO).multiply(rounds.subtract(BigInteger.ONE)));
+            var netDemand = demand.getOrDefault(key, ZERO).add(loss.multiply(rounds));
+            var supplied = netDemand.max(required);
+            demand.put(key, supplied);
+            add(surplus, key, supplied.subtract(netDemand));
         });
         return balance.keySet();
     }
@@ -822,9 +1011,25 @@ final class Hk3ExactGraphPlanner<K, R> {
         return true;
     }
 
+    private boolean closedRingCannotGrow(List<R> group, Route<K, R> route, Set<K> internal) {
+        if (group.size() != internal.size()) return false;
+        BigInteger inputs = BigInteger.ONE, outputs = BigInteger.ONE;
+        for (R id : group) {
+            check();
+            var recipe = route.recipes().get(id);
+            if (recipe.inputs().size() != 1 || recipe.outputs().size() != 1
+                    || !internal.containsAll(recipe.inputs().keySet()) || !internal.containsAll(recipe.outputs().keySet()))
+                return false;
+            inputs = inputs.multiply(recipe.inputs().values().iterator().next());
+            outputs = outputs.multiply(recipe.outputs().values().iterator().next());
+        }
+        return outputs.compareTo(inputs) <= 0;
+    }
+
     /** 按短缺资源选择正净产出样板增配，展开规模服从现有程序预算。 */
     private List<R> balance(List<R> group, Route<K, R> route, Map<K, BigInteger> net,
             Set<K> internal, Map<K, BigInteger> minimum, int budget) {
+        if (closedRingCannotGrow(group, route, internal)) throw unsupported("所选循环无法增加目标库存");
         Map<R, Integer> weights = new LinkedHashMap<>();
         record Producer<R>(R id, BigInteger gain) {}
         Map<K, Producer<R>> producers = new java.util.HashMap<>();

@@ -1,14 +1,19 @@
 package com.sirin.hk3gtl.common.dimension;
 
+import com.sirin.hk3gtl.common.badending.SirinBadEndingManager;
 import com.sirin.hk3gtl.common.constants.Hk3Constants;
 import com.sirin.hk3gtl.common.dialogue.DialogueSessionManager;
 import com.sirin.hk3gtl.common.entity.VoidQueenSirinEntity;
+import com.sirin.hk3gtl.common.finale.Hk3FinaleAdmission;
 import com.sirin.hk3gtl.common.network.ResearchStateSyncRequestC2SPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.living.MobSpawnEvent;
@@ -79,6 +84,40 @@ public class ImaginaryDimensionHandler {
                 && serverLevel.dimension() == Hk3Dimensions.IMAGINARY) {
             VoidQueenSirinEntity.ensurePlatformAndEntity(serverLevel);
         }
+    }
+
+    @SubscribeEvent
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.START || !(event.level instanceof ServerLevel level)
+                || level.dimension() != Hk3Dimensions.IMAGINARY) return;
+        // 在同步玩家位置前返位，避免旧坐标覆盖传送结果。
+        for (ServerPlayer player : level.players()) {
+            if (player.isAlive() && !isAbovePlatform(player.blockPosition()) && Hk3FinaleAdmission.hasSession(player)) {
+                teleportToPlatform(player, level);
+            }
+        }
+    }
+
+    private static boolean isAbovePlatform(BlockPos pos) {
+        return pos.getY() >= Hk3Dimensions.PLATFORM_Y
+                && Math.abs(pos.getX()) <= Hk3Dimensions.PLATFORM_HALF
+                && Math.abs(pos.getZ()) <= Hk3Dimensions.PLATFORM_HALF;
+    }
+
+    public static boolean isOnPlatform(ServerPlayer player) {
+        BlockPos pos = player.blockPosition();
+        return pos.getY() == Hk3Dimensions.SPAWN_Y && isAbovePlatform(pos)
+                && player.serverLevel().getBlockState(pos.below()).is(Blocks.BARRIER);
+    }
+
+    public static boolean teleportToPlatform(ServerPlayer player, ServerLevel level) {
+        VoidQueenSirinEntity.ensurePlatform(level);
+        player.teleportTo(level, Hk3Dimensions.SPAWN_X + 0.5, Hk3Dimensions.SPAWN_Y, Hk3Dimensions.SPAWN_Z + 0.5, 0, 0);
+        if (player.serverLevel() != level || !isOnPlatform(player)) return false;
+        player.setDeltaMovement(Vec3.ZERO);
+        player.resetFallDistance();
+        if (!SirinBadEndingManager.isCinematicBusy()) VoidQueenSirinEntity.ensureRift(level);
+        return true;
     }
 
     /** 已完成对话的玩家禁止再次进入虚数维度；模式仅在传送成功后变更。 */

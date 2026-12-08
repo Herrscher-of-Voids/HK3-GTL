@@ -12,8 +12,6 @@ import com.sirin.hk3gtl.common.worldbubble.Hk3WorldBubbleData;
 import com.sirin.hk3gtl.common.worldbubble.Hk3WorldOutputPorts;
 import com.sirin.hk3gtl.mixin.overview.Hk3RecipeLogicOverviewAccessor;
 
-import java.util.Set;
-
 /** 批量模拟世界沿同一真实目标完成构筑、稳定与退役。 */
 public final class Hk3W14WorldMachine extends Hk3AnimatedWonderMachine {
     public Hk3W14WorldMachine(IMachineBlockEntity holder) { super(holder, "W14"); }
@@ -37,11 +35,6 @@ public final class Hk3W14WorldMachine extends Hk3AnimatedWonderMachine {
     }
     @Override protected RecipeLogic createRecipeLogic(Object... args) {
         return new ProcessLogic(this) {
-            @Override protected ParallelData calculateParallels(Set<GTRecipe> recipes) {
-                var plan = super.calculateParallels(recipes);
-                return plan == null ? null : Hk3W14WorldTaskService.limit(Hk3W14WorldMachine.this, plan,
-                        recipe -> fullModifyRecipe(recipe, ocParams, ocResult));
-            }
             @Override protected GTRecipe buildFinalNormalRecipe(ParallelData plan) {
                 var running = super.buildFinalNormalRecipe(plan);
                 if (running != null) Hk3W14WorldTaskService.planned(running, plan);

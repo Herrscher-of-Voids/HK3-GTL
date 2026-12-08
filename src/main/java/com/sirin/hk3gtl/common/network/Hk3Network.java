@@ -28,7 +28,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 public class Hk3Network {
 
     /** 协议版本号，客户端和服务端必须一致，否则握手失败 */
-    private static final String PROTOCOL_VERSION = "40";
+    private static final String PROTOCOL_VERSION = "47";
 
     /** 网络包自增索引，每注册一个包 +1，不可重复 */
     private static int packetIndex = 0;

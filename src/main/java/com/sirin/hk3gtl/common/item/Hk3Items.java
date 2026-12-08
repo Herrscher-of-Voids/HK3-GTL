@@ -12,9 +12,12 @@ import com.sirin.hk3gtl.common.item.imaginary.ImaginaryComponentItems;
 import com.sirin.hk3gtl.common.item.quantum.QuantumCircuitItems;
 import com.sirin.hk3gtl.common.item.quantum.QuantumComponentItems;
 import com.sirin.hk3gtl.common.item.soulium.SouliumChainItems;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.Item;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.MissingMappingsEvent;
 import net.minecraftforge.registries.RegistryObject;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
@@ -86,7 +89,14 @@ public class Hk3Items {
         PERSONAL_PHONE = ITEMS.register("personal_phone",
                 () -> new Hk3PhoneItem(new Item.Properties().stacksTo(1).rarity(net.minecraft.world.item.Rarity.RARE)));
 
+        MinecraftForge.EVENT_BUS.addListener(Hk3Items::ignoreRemovedPatternTool);
         LOGGER.info("[HK3GTL] 自定义物品注册完成。");
+    }
+
+    private static void ignoreRemovedPatternTool(MissingMappingsEvent event) {
+        for (var mapping : event.getMappings(Registries.ITEM, Hk3Constants.MOD_ID)) {
+            if (mapping.getKey().getPath().equals("pattern_management_tool")) mapping.ignore();
+        }
     }
 
     public static RegistryObject<Item> STRUCTURE_EXPORT_WAND;

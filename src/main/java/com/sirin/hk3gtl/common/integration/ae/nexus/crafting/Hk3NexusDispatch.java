@@ -18,7 +18,6 @@ import org.gtlcore.gtlcore.integration.ae2.graph.GraphDispatchContext;
 import org.gtlcore.gtlcore.integration.ae2.graph.GraphDispatchPreflight;
 
 import java.math.BigInteger;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,20 +27,23 @@ final class Hk3NexusDispatch {
     private final Map<AEKey, Long> unit = new LinkedHashMap<>();
     final boolean processing, feedback, hasSetup;
     final long wireLimit;
+    final BigInteger wideLimit;
 
     Hk3NexusDispatch(Hk3NexusRecipe recipe) {
         this.recipe = recipe;
         processing = recipe.pattern.supportsPushInputsToExternalInventory();
         feedback = !Collections.disjoint(recipe.inputs.keySet(), recipe.outputs.keySet());
         hasSetup = processing && recipe.inputs.keySet().stream().anyMatch(Hk3NexusDispatch::setup);
-        BigInteger cap = Hk3NexusLedger.LONG_MAX;
+        BigInteger cap = Hk3NexusLedger.LONG_MAX, wide = Hk3NexusWideBatch.MAX;
         for (var entry : recipe.inputs.entrySet()) {
-            unit.put(entry.getKey(), entry.getValue().longValueExact());
+            unit.put(entry.getKey(), Hk3NexusLedger.project(entry.getValue()));
             cap = cap.min(Hk3NexusLedger.LONG_MAX.divide(entry.getValue()));
+            if (!hasSetup || !setup(entry.getKey())) wide = wide.min(Hk3NexusWideBatch.MAX.divide(entry.getValue()));
         }
         for (var amount : recipe.outputs.values()) cap = cap.min(Hk3NexusLedger.LONG_MAX.divide(amount));
         // 缩放样板仍包含已从确定产量中排除的概率副产物。
         for (var output : recipe.pattern.getOutputs()) cap = cap.min(BigInteger.valueOf(Long.MAX_VALUE / output.amount()));
+        wideLimit = feedback ? BigInteger.ONE : wide;
         wireLimit = feedback ? Math.min(1L, cap.longValueExact()) : cap.longValueExact();
     }
 
@@ -70,7 +72,6 @@ final class Hk3NexusDispatch {
             if (!GraphDispatchContext.allowed(provider, pattern)) return 0L;
             long cap = expanded && provider instanceof IPatternProviderAutoExpand sizing
                     ? Math.min(limit, sizing.gtlcore$getMaxPatternOperations(pattern, limit)) : limit;
-            // 普通供应器在无法探测邻机时也报告 1。EAEP 可试投一张缩放样板，拒收后再发单份。
             if (cap == 1 && scaledPattern && provider instanceof PatternProviderLogic) cap = limit;
             return cap > 0 ? GraphDispatchContext.capacity(provider, pattern, cap) : 0L;
         });
@@ -82,20 +83,36 @@ final class Hk3NexusDispatch {
                 Hk3ProbabilityOrderService.rolledOutputs(provider, recipe.pattern));
     }
 
-    Map<AEKey, Long> plannedSetup(Collection<ICraftingProvider> providers, long requested) {
+    BigInteger pushWide(ICraftingProvider provider, BigInteger ready, BigInteger remaining, Map<AEKey, BigInteger> held) {
+        var groups = Hk3NexusRecipe.copy(recipe.grouped);
+        var batch = new Hk3NexusWideBatch(this, groups, recipe.inputs, held, ready, remaining);
+        return batch.push(() -> GraphDispatchContext.call(unit, Hk3NexusLedger.project(ready), () ->
+                GraphDispatchContext.allowed(provider, recipe.pattern) && provider.pushPattern(recipe.pattern, groups)));
+    }
+
+    Map<AEKey, BigInteger> plannedSetup(Hk3NexusCrafting.ProviderTurn turn, BigInteger requested) {
+        for (var provider : turn.wide) if (acceptsOutputs(provider) && GraphDispatchContext.call(unit, 1L,
+                () -> GraphDispatchContext.allowed(provider, recipe.pattern))) {
+            Map<AEKey, BigInteger> sizes = new LinkedHashMap<>();
+            unit.keySet().forEach(key -> {
+                if (template(key)) sizes.put(key, BigInteger.ZERO);
+                else if (AEUtils.isIntegratedCircuit(key)) sizes.put(key, requested.min(wideLimit));
+            });
+            return sizes;
+        }
         Offer best = null;
-        for (var provider : providers) {
+        for (var provider : turn.regular) {
             if (!acceptsOutputs(provider)) continue;
-            var candidate = offer(provider, Math.min(wireLimit, requested));
+            var candidate = offer(provider, Math.min(wireLimit, Hk3NexusLedger.project(requested)));
             if (!candidate.expanded() || candidate.operations() <= 0) continue;
             if (best == null || candidate.operations() > best.operations()
                     || candidate.operations() == best.operations() && provider instanceof MEPatternBufferPartMachineBase) best = candidate;
         }
         if (best == null) return Map.of();
-        Map<AEKey, Long> sizes = new LinkedHashMap<>();
+        Map<AEKey, BigInteger> sizes = new LinkedHashMap<>();
         for (var key : unit.keySet()) {
-            if (best.reusable(key)) sizes.put(key, 0L);
-            else if (best.fixed(key) && best.operations() > 1) sizes.put(key, best.operations());
+            if (best.reusable(key)) sizes.put(key, BigInteger.ZERO);
+            else if (best.fixed(key) && best.operations() > 1) sizes.put(key, BigInteger.valueOf(best.operations()));
         }
         return sizes;
     }
@@ -110,15 +127,13 @@ final class Hk3NexusDispatch {
         return count;
     }
 
-    boolean canSplit(Offer offer, long count, long bestBatch, BigInteger remaining, Map<AEKey, BigInteger> held) {
-        if (bestBatch <= 1 || offer.expanded() && count == bestBatch) return true;
-        var tail = remaining.subtract(BigInteger.valueOf(count));
-        if (tail.signum() == 0) return true;
-        var later = tail.subtract(BigInteger.ONE).divide(BigInteger.valueOf(bestBatch)).add(BigInteger.ONE);
+    boolean hasCircuitsForTail(BigInteger count, BigInteger bestBatch, BigInteger remaining, Map<AEKey, BigInteger> held, boolean expanded) {
+        if (!hasSetup || bestBatch.compareTo(BigInteger.ONE) <= 0 || expanded && count.equals(bestBatch) || count.equals(remaining)) return true;
+        var later = remaining.subtract(count).subtract(BigInteger.ONE).divide(bestBatch).add(BigInteger.ONE);
         for (var entry : recipe.inputs.entrySet()) {
             var key = entry.getKey();
             if (AEUtils.isIntegratedCircuit(key) && held.getOrDefault(key, BigInteger.ZERO).compareTo(
-                    entry.getValue().multiply(later.add(BigInteger.valueOf(offer.copies(key, count))))) < 0) return false;
+                    entry.getValue().multiply(later.add(expanded ? BigInteger.ONE : count))) < 0) return false;
         }
         return true;
     }

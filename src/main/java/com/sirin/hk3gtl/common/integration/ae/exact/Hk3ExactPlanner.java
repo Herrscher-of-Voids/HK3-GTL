@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,8 @@ import java.util.function.Predicate;
 
 public final class Hk3ExactPlanner {
     private static final BigInteger ZERO = BigInteger.ZERO;
+
+    public static final String ROUTE_SHORTAGE = "当前路线缺少以下材料；可补入库存或添加对应样板";
 
     public enum Status { SUCCESS, MISSING_INPUT, REJECTED, UNSUPPORTED, BUDGET_EXCEEDED, CANCELLED }
 
@@ -57,7 +60,7 @@ public final class Hk3ExactPlanner {
 
     /** 每批逻辑成本由适配器定义，不代表完整AE字节公式。 */
     public record Recipe<K, R>(R id, Map<K, BigInteger> inputs, Map<K, BigInteger> outputs,
-                               BigInteger logicalBytesPerBatch, Map<K, Long> inputBatchSizes) {
+                               BigInteger logicalBytesPerBatch, Map<K, BigInteger> inputBatchSizes) {
         public Recipe(R id, Map<K, BigInteger> inputs, Map<K, BigInteger> outputs, BigInteger logicalBytesPerBatch) {
             this(id, inputs, outputs, logicalBytesPerBatch, Map.of());
         }
@@ -72,9 +75,9 @@ public final class Hk3ExactPlanner {
 
         // 批量为 0 的配置件由样板总成读取，整单只需留一份。
         BigInteger inputNeeded(Map.Entry<K, BigInteger> input, BigInteger runs, boolean serial) {
-            long size = inputBatchSizes.getOrDefault(input.getKey(), 1L);
-            if (size == 0) return input.getValue();
-            if (!serial && size > 1) runs = runs.subtract(BigInteger.ONE).divide(BigInteger.valueOf(size)).add(BigInteger.ONE);
+            var size = inputBatchSizes.getOrDefault(input.getKey(), BigInteger.ONE);
+            if (size.signum() == 0) return input.getValue();
+            if (!serial && size.compareTo(BigInteger.ONE) > 0) runs = runs.subtract(BigInteger.ONE).divide(size).add(BigInteger.ONE);
             return input.getValue().multiply(runs);
         }
 
@@ -86,7 +89,7 @@ public final class Hk3ExactPlanner {
                 return;
             }
             var needed = inputNeeded(input, runs, serial);
-            if (inputBatchSizes.getOrDefault(key, 1L) == 0) {
+            if (inputBatchSizes.getOrDefault(key, BigInteger.ONE).signum() == 0) {
                 var previous = templates.getOrDefault(key, ZERO);
                 if (needed.compareTo(previous) <= 0) return;
                 templates.put(key, needed);
@@ -98,6 +101,37 @@ public final class Hk3ExactPlanner {
         public boolean produces(K key) {
             return outputs.getOrDefault(key, BigInteger.ZERO).compareTo(inputs.getOrDefault(key, BigInteger.ZERO)) > 0;
         }
+    }
+
+    /** 从足以开工一批的库存向下游排序；只决定搜索先后，实际订单仍须逐项结算。 */
+    public static <K, R> Map<R, Integer> startupDepths(Iterable<Recipe<K, R>> recipes,
+            Map<K, List<Recipe<K, R>>> consumers, Map<K, BigInteger> stock, Set<K> infinite) {
+        Map<R, Integer> ranks = new HashMap<>(), waiting = new HashMap<>();
+        Map<K, Integer> depth = new HashMap<>();
+        var queue = new ArrayDeque<K>();
+        for (var recipe : recipes) {
+            int missing = 0;
+            for (var input : recipe.inputs().entrySet())
+                if (!infinite.contains(input.getKey()) && stock.getOrDefault(input.getKey(), ZERO).compareTo(input.getValue()) < 0) missing++;
+            if (missing > 0) waiting.put(recipe.id(), missing);
+            else {
+                ranks.put(recipe.id(), 1);
+                for (var output : recipe.outputs().keySet())
+                    if (recipe.produces(output) && depth.putIfAbsent(output, 1) == null) queue.addLast(output);
+            }
+        }
+        while (!queue.isEmpty()) {
+            K key = queue.removeFirst();
+            int next = depth.get(key) + 1;
+            for (var recipe : consumers.getOrDefault(key, List.of())) {
+                if (infinite.contains(key) || stock.getOrDefault(key, ZERO).compareTo(recipe.inputs().get(key)) >= 0) continue;
+                if (waiting.merge(recipe.id(), -1, Integer::sum) != 0) continue;
+                ranks.put(recipe.id(), next);
+                for (var output : recipe.outputs().keySet())
+                    if (recipe.produces(output) && depth.putIfAbsent(output, next) == null) queue.addLast(output);
+            }
+        }
+        return ranks;
     }
 
     /** 缺料计划仅供诊断；只有SUCCESS允许适配器提交。surplus只含本次生产余量。 */

@@ -1,5 +1,7 @@
 package com.sirin.hk3gtl.mixin.ae;
 
+import static com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner.ROUTE_SHORTAGE;
+
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.me.crafting.CraftConfirmScreen;
 import appeng.client.gui.style.ScreenStyle;
@@ -34,12 +36,20 @@ public abstract class Hk3NexusConfirmScreenMixin extends AEBaseScreen<CraftConfi
     private void hk3gtl$showExactPlan(CallbackInfo ci) {
         var confirm = (Hk3NexusNativeMenus.Confirm) getMenu();
         String failure = confirm.hk3gtl$planningFailure();
+        String odds = confirm.hk3gtl$probabilityHint();
+        if (hk3gtl$attempts != null && (odds.isEmpty() || !failure.isEmpty())) {
+            removeWidget(hk3gtl$attempts);
+            hk3gtl$attempts = null;
+            hk3gtl$shownOdds = "";
+            selectCPU.visible = true;
+        }
         if (!failure.isEmpty()) {
-            setTextContent("dialog_title", Component.literal("合成规划未完成"));
+            start.active = false;
+            setTextContent("dialog_title", Component.literal(ROUTE_SHORTAGE.equals(failure)
+                    ? "合成缺少材料" : "合成规划未完成"));
             setTextContent("cpu_status", Component.literal(failure));
             return;
         }
-        String odds = confirm.hk3gtl$probabilityHint();
         if (!odds.isEmpty()) {
             if (hk3gtl$attempts == null) {
                 var label = Component.literal("总尝试上限");
@@ -61,12 +71,6 @@ public abstract class Hk3NexusConfirmScreenMixin extends AEBaseScreen<CraftConfi
             setTextContent("dialog_title", Component.literal("概率合成"));
             setTextContent("cpu_status", Component.literal(odds.lines().findFirst().orElseThrow()));
             return;
-        }
-        if (hk3gtl$attempts != null) {
-            removeWidget(hk3gtl$attempts);
-            hk3gtl$attempts = null;
-            hk3gtl$shownOdds = "";
-            selectCPU.visible = true;
         }
         boolean nexus = Hk3NexusNativeMenus.isNexusCpu(getMenu().cpuName);
         if (getMenu().getPlan() instanceof Hk3NexusPlanSummary plan) {

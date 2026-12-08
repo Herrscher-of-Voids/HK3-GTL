@@ -256,6 +256,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
             view.putString("feedback", feedback);
             ListTag topics = new ListTag();
             for (var plan : Hk3ResearchPlans.all().values()) {
+                if (!Hk3ResearchCatalog.available(plan.id())) continue;
                 var definition = Hk3ResearchCatalog.bundled().get(plan.id());
                 var job = data.displayJob(owner, plan.id());
                 boolean done = data.completed(owner, plan.id());
@@ -362,7 +363,7 @@ public final class Hk3ResearchInstituteMachine extends Hk3WorkableMultiblockMach
             if ("toggle".equals(action)) { getRecipeLogic().setWorkingEnabled(!getRecipeLogic().isWorkingEnabled()); return; }
             if (action.startsWith("select:")) {
                 String id = action.substring(7);
-                if (Hk3ResearchPlans.get(id) != null) { selected = id; feedback = ""; }
+                if (Hk3ResearchPlans.get(id) != null && Hk3ResearchCatalog.available(id)) { selected = id; feedback = ""; }
                 return;
             }
             if (!("points".equals(action) || "materials".equals(action))) return;

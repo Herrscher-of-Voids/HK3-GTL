@@ -1,5 +1,7 @@
 package com.sirin.hk3gtl.common.research;
 
+import static com.sirin.hk3gtl.common.recipe.Hk3SingularityRecipes.RESEARCH;
+
 
 
 /**
@@ -13,6 +15,7 @@ public final class Hk3LabExperimentRules {
         return switch (id) {
             case "LAB-ALE" -> new Spec(id,"RN-ALE",1,240,false);
             case "LAB-OPR" -> new Spec(id,"RN-OPR",1,180,false);
+            case "LAB-SIR" -> new Spec(id,RESEARCH,2,216,false);
             case "LAB-ERM-BASE" -> new Spec(id,"RN-ERM",2,600,true);
             case "LAB-ERM-AID" -> new Spec(id,"RN-ERM",2,600,false);
             default -> null;
@@ -22,6 +25,7 @@ public final class Hk3LabExperimentRules {
         return switch (research) {
             case "RN-ALE" -> "LAB-ALE";
             case "RN-OPR" -> "LAB-OPR";
+            case RESEARCH -> "LAB-SIR";
             case "RN-ERM" -> baseline?"LAB-ERM-AID":"LAB-ERM-BASE";
             default -> "";
         };

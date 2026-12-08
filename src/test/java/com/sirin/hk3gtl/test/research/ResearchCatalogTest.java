@@ -16,7 +16,7 @@ public final class ResearchCatalogTest {
     /** 失败抛错终止构建，不依赖-ea、不读取真实存档。 / Fail the build on errors without -ea or live saves. */
     public static void main(String[] args) {
         var catalog = Hk3ResearchCatalog.bundled();
-        check(catalog.topics().size() == 100, "100 approved topics loaded");
+        check(catalog.mainline().size() == 100, "100 approved mainline topics loaded");
         for(String id:catalog.topics().keySet()) check(!com.sirin.hk3gtl.common.research.Hk3ResearchStory.get(id).isBlank(),"story present: "+id);
         expectFailure(() -> com.sirin.hk3gtl.common.research.Hk3ResearchStory.get("RN-UNKNOWN"));
         check(catalog.get("RN-RCA").prerequisites().equals(List.of("RN-CCE","RN-CPT")), "reason core dependencies preserved");

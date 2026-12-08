@@ -667,7 +667,7 @@ public final class Hk3EasterEggChecker {
     private static int countCompletedResearch(ServerPlayer player) {
         var data=com.sirin.hk3gtl.common.research.Hk3ResearchData.get(player);
         var team=com.sirin.hk3gtl.common.research.Hk3ResearchTeams.scope(player.server,player.getUUID());
-        return (int)com.sirin.hk3gtl.common.research.Hk3ResearchPlans.all().keySet().stream().filter(id->data.completed(team,id)).count();
+        return (int)com.sirin.hk3gtl.common.research.Hk3ResearchCatalog.bundled().mainline().stream().filter(id->data.completed(team,id)).count();
     }
 
     private static int countActiveMultiblocksNearby(ServerPlayer player, int radius) {

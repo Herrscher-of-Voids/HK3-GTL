@@ -53,6 +53,7 @@
     "RN-QLE": "hk3gtl:spatial_probe",
     "RN-SSQ": "hk3gtl:soulium_data_substrate",
     "RN-CQS": "hk3gtl:circuit_encapsulation_part",
+    "RN-SIR": "hk3gtl:voltage_machine_casing_qcv",
     "RN-ERM": "hk3gtl:research_point_computer",
     "RN-WCP": "hk3gtl:spatial_calibration_module",
     "RN-UAA": "hk3gtl:industrial_work_drone",

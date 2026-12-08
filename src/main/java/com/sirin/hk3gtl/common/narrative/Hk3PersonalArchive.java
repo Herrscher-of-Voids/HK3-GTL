@@ -11,12 +11,13 @@ public final class Hk3PersonalArchive {
     public static String summary(ServerPlayer player) {
         UUIDs ids=new UUIDs(player.getUUID(),Hk3ResearchTeams.scope(player.server,player.getUUID()));
         var research=Hk3ResearchData.get(player);
-        long done=Hk3ResearchPlans.all().keySet().stream().filter(id->research.completed(ids.team,id)).count();
+        var mainline=Hk3ResearchCatalog.bundled().mainline();
+        long done=mainline.stream().filter(id->research.completed(ids.team,id)).count();
         var contacts=Hk3TeamContactData.get(player.server);
         var diplomacy=Hk3DiplomacyData.get(player.server);
         var personal=Hk3PersonalCommunicationData.get(player.server);
         var communication=Hk3CommunicationCompletion.status(contacts,personal,ids.actor);
-        var text=new StringBuilder("研究 · 当前团队共享\n已完成 "+done+" / "+Hk3ResearchPlans.all().size()+" 项。\n\n个人正式交流\n");
+        var text=new StringBuilder("研究 · 当前团队共享\n已完成 "+done+" / "+mainline.size()+" 项。\n\n个人正式交流（选做）\n");
         text.append("通信目录：").append(communication.completed()).append(" / 6 组。\n");
         text.append("奥托首次交流：").append(contacts.experienced(ids.actor)?"已有本人完成记录":"尚缺本人补谈").append("\n");
         if(contacts.settled(ids.team))text.append("本队首信补谈：").append(contacts.personalStep(ids.team,ids.actor)).append(" / ").append(Hk3TeamContactData.PERSONAL_STEPS).append(" 步；信件 → 奥托首信 → 个人补谈。\n");

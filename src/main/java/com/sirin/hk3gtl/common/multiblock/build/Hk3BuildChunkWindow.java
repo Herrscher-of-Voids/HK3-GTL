@@ -44,6 +44,20 @@ public final class Hk3BuildChunkWindow implements AutoCloseable {
         else currentChunk=null;
         return chunk;
     }
+    public void retainRectangle(int minX, int minZ, int maxX, int maxZ) {
+        var it = held.iterator();
+        while (it.hasNext()) {
+            long chunk = it.nextLong();
+            int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
+            if (x < minX || x > maxX || z < minZ || z > maxZ) {
+                remove(chunk);
+                it.remove();
+            }
+        }
+        for (int x = minX; x <= maxX; x++)
+            for (int z = minZ; z <= maxZ; z++) add(ChunkPos.asLong(x, z));
+    }
+
     private void add(long chunk) {
         if(held.add(chunk)) level.getChunkSource().addRegionTicket(TYPE,new ChunkPos(chunk),0,owner);
     }

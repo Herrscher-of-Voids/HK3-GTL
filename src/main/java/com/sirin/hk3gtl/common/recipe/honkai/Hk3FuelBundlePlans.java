@@ -40,7 +40,8 @@ public final class Hk3FuelBundlePlans {
                         fluids(recipe, "fluid_inputs"), fluids(recipe, "fluid_outputs"), List.of(),
                         recipe.get("ticks").getAsInt(), recipe.get("energy_tier").getAsInt(), "output",
                         strings(recipe, "facts"), "", false, recipe.get("network_credit").getAsLong(),
-                        recipe.get("output_eut").getAsLong(), 0, List.of(), 0, 0, List.of());
+                        recipe.get("output_eut").getAsLong(), recipe.has("circuit") ? recipe.get("circuit").getAsInt() : 0,
+                        List.of(), 0, 0, List.of());
                 operations.add(new Operation(plan, recipe.get("bundle_size").getAsInt(),
                         recipe.get("rods_per_batch").getAsInt(), recipe.get("activity_multiplier").getAsInt(),
                         recipe.get("heat_per_rod_tick").getAsDouble(), recipe.get("heat_limit").getAsInt(),

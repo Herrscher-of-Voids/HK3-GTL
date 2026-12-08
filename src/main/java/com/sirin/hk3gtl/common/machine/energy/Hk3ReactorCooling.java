@@ -38,7 +38,7 @@ public final class Hk3ReactorCooling {
         public int heatPerMb() { return heatPerMb; }
         public int capacityPerCycle() { return capacityPerCycle; }
 
-        public FluidStack input(int amount) {
+        public FluidStack input(long amount) {
             return switch (this) {
                 case INDUSTRIAL -> Hk3IndustrialFluids.materials().get("honkai_coolant").getFluid(amount);
                 case PURIFIED_16 -> GTLMaterials.GradePurifiedWater16.getFluid(amount);
@@ -48,7 +48,7 @@ public final class Hk3ReactorCooling {
             };
         }
 
-        public FluidStack output(int amount) {
+        public FluidStack output(long amount) {
             return this == INDUSTRIAL
                     ? Hk3IndustrialFluids.materials().get("hot_honkai_coolant").getFluid(amount)
                     : GTMaterials.Steam.getFluid(amount * 160);
@@ -56,13 +56,13 @@ public final class Hk3ReactorCooling {
     }
 
     public static double cool(Hk3ReactorMachine machine, boolean highGrade, double heat,
-                              int rodsPerBatch, int activityMultiplier) {
+                              int rodsPerBatch, int activityMultiplier, long cycles) {
         for (var coolant : Coolant.values()) {
             if (highGrade && coolant != Coolant.INDUSTRIAL) continue;
-            double cooling = Math.min(heat, coolant.capacityPerCycle() * rodsPerBatch * 16 * activityMultiplier);
-            int low = 0, high = (int) Math.ceil(cooling / coolant.heatPerMb());
+            double cooling = Math.min(heat, cycles * coolant.capacityPerCycle() * rodsPerBatch * 16 * activityMultiplier);
+            long low = 0, high = (long) Math.ceil(cooling / coolant.heatPerMb());
             while (low < high) {
-                int amount = (low + high + 1) / 2;
+                long amount = (low + high + 1) / 2;
                 if (exchange(machine, coolant.input(amount), coolant.output(amount), true)) low = amount;
                 else high = amount - 1;
             }

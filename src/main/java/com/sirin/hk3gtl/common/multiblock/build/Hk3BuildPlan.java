@@ -25,6 +25,7 @@ public interface Hk3BuildPlan extends AutoCloseable {
     default boolean creativeOnly() { return false; }
     default boolean captureFarView() { return true; }
     default boolean contains(int x,int y,int z) { return false; }
+    default boolean matchesAdditionalSurface(int index, BlockState actual, BlockState expected) { return false; }
     default int sourceDataVersion() { return net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion(); }
 
     default boolean isMachinePartSlot(int x, int y, int z) {

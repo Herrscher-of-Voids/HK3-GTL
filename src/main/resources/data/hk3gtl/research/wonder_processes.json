@@ -4,6 +4,7 @@
   "recipes": [
     {
       "id": "wonder_civilization_cooperation_archive",
+      "circuit": 1,
       "role": "W01",
       "requirements": [
         "RN-HCCO"
@@ -49,6 +50,7 @@
     },
     {
       "id": "wonder_autonomous_fabrication_matrix",
+      "circuit": 1,
       "role": "W02",
       "requirements": [
         "RN-AIM"
@@ -108,6 +110,7 @@
     },
     {
       "id": "wonder_imaginary_anchor_matrix",
+      "circuit": 1,
       "role": "W03",
       "requirements": [
         "RN-IAR"
@@ -166,6 +169,7 @@
     },
     {
       "id": "wonder_superconducting_polarization_matrix",
+      "circuit": 1,
       "role": "W04",
       "requirements": [
         "RN-SEM"
@@ -220,6 +224,7 @@
     },
     {
       "id": "wonder_ideal_flow_exchange_matrix",
+      "circuit": 1,
       "role": "W05",
       "requirements": [
         "RN-IFF"
@@ -282,6 +287,7 @@
     },
     {
       "id": "wonder_cryogenic_condensation_matrix",
+      "circuit": 1,
       "role": "W06",
       "requirements": [
         "RN-CCF"
@@ -336,6 +342,7 @@
     },
     {
       "id": "wonder_matter_regeneration_matrix",
+      "circuit": 1,
       "role": "W07",
       "requirements": [
         "RN-MRA"
@@ -402,6 +409,7 @@
     },
     {
       "id": "wonder_stellar_forging_matrix",
+      "circuit": 3,
       "role": "W08",
       "requirements": [
         "RN-SFF"
@@ -456,6 +464,7 @@
     },
     {
       "id": "wonder_civilization_consensus_archive",
+      "circuit": 1,
       "role": "W09",
       "requirements": [
         "RN-CKV"
@@ -511,6 +520,7 @@
     },
     {
       "id": "wonder_gravitational_singularity_matrix",
+      "circuit": 1,
       "role": "W10",
       "requirements": [
         "RN-GSF"
@@ -569,6 +579,7 @@
     },
     {
       "id": "wonder_distributed_industrial_contract",
+      "circuit": 1,
       "role": "W11",
       "requirements": [
         "RN-DIO"
@@ -624,6 +635,7 @@
     },
     {
       "id": "wonder_global_energy_constraint_matrix",
+      "circuit": 5,
       "role": "W12",
       "requirements": [
         "RN-ECB"
@@ -678,6 +690,7 @@
     },
     {
       "id": "wonder_bounded_research_model",
+      "circuit": 1,
       "role": "W13",
       "requirements": [
         "RN-ASR"
@@ -733,6 +746,7 @@
     },
     {
       "id": "wonder_civilization_cycle_model",
+      "circuit": 1,
       "role": "W14",
       "requirements": [
         "RN-WCE"
@@ -800,6 +814,7 @@
     },
     {
       "id": "wonder_cross_domain_validation",
+      "circuit": 2,
       "role": "W09",
       "requirements": [
         "RN-CAV"
@@ -848,6 +863,7 @@
     },
     {
       "id": "wonder_tree_sea_audience_credential",
+      "circuit": 6,
       "role": "W15",
       "requirements": [
         "RN-TAA"
@@ -973,6 +989,7 @@
     },
     {
       "id": "hyperion_shipboard_engineering",
+      "circuit": 1,
       "role": "H01",
       "requirements": [
         "RN-HVI"

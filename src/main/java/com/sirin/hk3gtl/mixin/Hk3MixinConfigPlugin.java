@@ -91,7 +91,8 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
             return compatible;
         }
         if (mixinClassName.endsWith(".Hk3ProbabilityAssemblyMixin") || mixinClassName.endsWith(".Hk3ProbabilityOutputMixin")
-                || mixinClassName.endsWith(".Hk3RecipeRunnerInvoker") || mixinClassName.endsWith(".Hk3ProbabilitySlotAccess")
+                || mixinClassName.endsWith(".Hk3RecipeRunnerInvoker")
+                || mixinClassName.endsWith(".Hk3ProbabilitySlotAccess")
                 || mixinClassName.endsWith(".Hk3ProbabilityPatternSlot") || mixinClassName.endsWith(".Hk3ProbabilityPushMixin"))
             return Hk3ProbabilitySupport.AVAILABLE;
         if(mixinClassName.endsWith(".Hk3FarNativeRenderMixin"))return LoadingModList.get().getModFileById("embeddium")==null;
@@ -117,6 +118,12 @@ public final class Hk3MixinConfigPlugin implements IMixinConfigPlugin {
         if(mixinClassName.startsWith("com.sirin.hk3gtl.mixin.ae."))return LoadingModList.get().getModFileById("ae2")!=null;
         if (mixinClassName.startsWith("com.sirin.hk3gtl.mixin.gtladd.")) {
             var logic = bytecode("gtladditions", targetClassName);
+            if (mixinClassName.endsWith(".Hk3SuperPatternSlotMixin"))
+                return logic != null && hasMethod(logic, "wideInputs", "()Lit/unimi/dsi/fastutil/objects/Object2ObjectOpenHashMap;")
+                        && hasMethod(logic, "storesQuantity", "(Lappeng/api/stacks/AEKey;)Z")
+                        && hasMethod(logic, "add", "(Lappeng/api/stacks/AEKey;J)V")
+                        && hasMethod(logic, "commitAmounts", "(Ljava/util/Map;)V")
+                        && hasMethod(logic, "pushPattern", "([Lappeng/api/stacks/KeyCounter;)V");
             boolean compatible = mixinClassName.endsWith(".Hk3AddPowerBatchMixin")
                     ? addBatchLogic(logic) : mutableRecipeLogic(logic);
             if (!compatible && LoadingModList.get().getModFileById("gtladditions") != null)

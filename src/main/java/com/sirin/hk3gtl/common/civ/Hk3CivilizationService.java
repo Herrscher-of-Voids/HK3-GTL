@@ -23,7 +23,8 @@ public final class Hk3CivilizationService {
     public static Set<String> facts(Hk3ResearchData research,Hk3ReviewData review,UUID team){
         var result=new HashSet<String>();
         for(String id:Hk3ResearchExecutionContracts.all().keySet())if(research.completed(team,id))result.add("research:"+id);
-        if(Hk3ResearchExecutionContracts.all().size()==100&&Hk3ResearchExecutionContracts.all().keySet().stream().allMatch(id->research.completed(team,id)))result.add("all_research");
+        var mainline=Hk3ResearchCatalog.bundled().mainline();
+        if(mainline.size()==100&&mainline.stream().allMatch(id->research.completed(team,id)))result.add("all_research");
         for(var level:Hk3CivilizationRules.LEVELS)for(var r:level.requirements()){
             if(r.key().startsWith("experiment:")&&research.hasExperiment(team,r.key().substring(11)))result.add(r.key());
             if(r.key().startsWith("fact:")&&research.hasProcessFact(team,r.key().substring(5)))result.add(r.key());

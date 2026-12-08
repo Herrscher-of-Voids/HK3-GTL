@@ -1942,7 +1942,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hrv_s01",
@@ -2265,7 +2265,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hrv_s05",
@@ -2651,7 +2651,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hrv_s10",
@@ -2893,7 +2893,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hrv_s13",
@@ -3189,7 +3189,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hrv_s17",
@@ -3253,7 +3253,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hrv_s18",
@@ -3333,7 +3333,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 3
     },
     {
       "id": "approved_hrv_s19",
@@ -3405,7 +3405,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hrv_s20",
@@ -5929,7 +5929,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 5
     },
     {
       "id": "approved_hbv_r11",
@@ -5968,7 +5968,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hbv_a01",
@@ -6354,7 +6354,7 @@
       "experiment": "RN-LSE",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 4
     },
     {
       "id": "approved_hbv_r15",
@@ -6450,7 +6450,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 5
     },
     {
       "id": "approved_hbv_r16",
@@ -6680,7 +6680,7 @@
       "experiment": "RN-LES",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hbv_m01",
@@ -7367,7 +7367,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hbv_c02",
@@ -7438,7 +7438,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hbv_c03",
@@ -7509,7 +7509,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 3
     },
     {
       "id": "approved_hbv_c04",
@@ -8285,7 +8285,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_e09",
@@ -8352,7 +8352,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_e10",
@@ -11094,7 +11094,7 @@
       "experiment": "RN-SMR",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p08",
@@ -11290,7 +11290,7 @@
       "experiment": "RN-HFB",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p10",
@@ -11693,7 +11693,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p15",
@@ -11898,7 +11898,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p17",
@@ -12114,7 +12114,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p19",
@@ -12388,7 +12388,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "approved_hcv_p22",
@@ -18459,7 +18459,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_hdv_p26",
@@ -61159,7 +61159,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "approved_qav_g03",
@@ -61270,7 +61270,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 3
     },
     {
       "id": "approved_imv_g04",
@@ -63893,7 +63893,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 21
     },
     {
       "id": "approved_energy_t02",
@@ -64000,7 +64000,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 22
     },
     {
       "id": "approved_energy_t03",
@@ -64112,7 +64112,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 23
     },
     {
       "id": "approved_energy_t04",
@@ -64228,7 +64228,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 24
     },
     {
       "id": "industrial_spatial_module",
@@ -64320,7 +64320,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 19
     },
     {
       "id": "industrial_imitation_void_archives",
@@ -64514,7 +64514,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "industrial_coordinate_solution",
@@ -64565,7 +64565,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_imaginary_anchor",
@@ -64626,7 +64626,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_world_maintenance",
@@ -64691,7 +64691,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_electromagnetic_worktest",
@@ -64749,7 +64749,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 8
     },
     {
       "id": "industrial_cryogenic_worktest",
@@ -64807,7 +64807,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 7
     },
     {
       "id": "industrial_flame_worktest",
@@ -64865,7 +64865,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 17
     },
     {
       "id": "industrial_compression_worktest",
@@ -64923,7 +64923,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 6
     },
     {
       "id": "industrial_binding_worktest",
@@ -64981,7 +64981,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 5
     },
     {
       "id": "industrial_flow_worktest",
@@ -65039,7 +65039,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 18
     },
     {
       "id": "industrial_prefabrication",
@@ -65112,7 +65112,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_ship_blueprint_copy",
@@ -65291,7 +65291,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "industrial_energy_rectification_core",
@@ -65352,7 +65352,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_unmanned_mining_dispatch",
@@ -65416,7 +65416,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_world_bubble_capture",
@@ -65483,7 +65483,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_world_bubble_termination",
@@ -65542,7 +65542,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_simulated_world_construction",
@@ -65609,7 +65609,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_simulated_world_stabilization",
@@ -65672,7 +65672,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_simulated_world_termination",
@@ -65731,7 +65731,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_composite_conducting",
@@ -65801,7 +65801,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 2
     },
     {
       "id": "industrial_composite_confining",
@@ -65871,7 +65871,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 3
     },
     {
       "id": "industrial_composite_reconstructing",
@@ -65941,7 +65941,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 4
     },
     {
       "id": "industrial_composite_cognitive",
@@ -66011,7 +66011,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 1
     },
     {
       "id": "industrial_route_relay_module",
@@ -66247,7 +66247,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 9
     },
     {
       "id": "industrial_three_domain_analysis",
@@ -66434,7 +66434,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 12
     },
     {
       "id": "industrial_bounded_result_verification",
@@ -66486,7 +66486,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 11
     },
     {
       "id": "industrial_contradictory_source_sampling",
@@ -66662,7 +66662,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 10
     },
     {
       "id": "industrial_cross_machine_order_verification",
@@ -66714,7 +66714,7 @@
       "experiment": "",
       "provisional": false,
       "network_credit": 0,
-      "circuit": 0
+      "circuit": 12
     }
   ],
   "superseded_ids": [

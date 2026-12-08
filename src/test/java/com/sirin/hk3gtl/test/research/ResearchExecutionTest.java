@@ -135,8 +135,9 @@ public final class ResearchExecutionTest {
         near(Hk3ResearchMath.speed(5, 0, 0, true, true), 3);
         check(Hk3ResearchMath.materialCount(3, 2, 100, 0) == 4, "ceil pressure materials");
         check(Hk3ResearchMath.materialCount(100, 2, 100, 0,0) == 100, "insensitive materials");
-        check(com.sirin.hk3gtl.common.research.Hk3ResearchPlans.all().size()==100,"100 priced topics");
-        check(com.sirin.hk3gtl.common.research.Hk3ResearchPlans.all().values().stream().mapToLong(p -> p.points()).sum()==255750,"approved total point budget");
+        var mainline = com.sirin.hk3gtl.common.research.Hk3ResearchCatalog.bundled().mainline();
+        check(mainline.size()==100,"100 priced mainline topics");
+        check(mainline.stream().mapToLong(id -> com.sirin.hk3gtl.common.research.Hk3ResearchPlans.get(id).points()).sum()==255750,"approved mainline point budget");
         check(Hk3ResearchMath.materialCount(3, 1, 1000, 0) == 3, "S01 material immunity");
         check(Hk3ResearchMath.materialCount(Long.MAX_VALUE, 1, 0, 0) == Long.MAX_VALUE, "large exact count");
         reject(() -> Hk3ResearchMath.materialCount(Long.MAX_VALUE, 2, 100, 0));

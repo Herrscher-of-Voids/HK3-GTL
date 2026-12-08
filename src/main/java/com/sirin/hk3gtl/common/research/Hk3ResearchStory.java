@@ -25,7 +25,7 @@ public final class Hk3ResearchStory {
                 if(!ids.hasNext() || !ids.next().equals(id) || text.isBlank() || stories.putIfAbsent(id,text)!=null)
                     throw new IllegalArgumentException("Invalid story order or content: "+id);
             }
-            if(ids.hasNext() || stories.size()!=100) throw new IllegalArgumentException("Expected 100 research chapters");
+            if(ids.hasNext()) throw new IllegalArgumentException("Missing research chapters");
             return Map.copyOf(stories);
         } catch(Exception e) { throw new IllegalStateException("Cannot load research narrative",e); }
     }

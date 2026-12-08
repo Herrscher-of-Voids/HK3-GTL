@@ -19,7 +19,7 @@ RUNTIME = re.compile(
     r'social_dialogues|social_personas|story)\.json|'
     r'(?:models|blockstates)/.+\.json|models/scene/.+\.bin\.(?:gz|xz)|'
     r'textures/.+\.png(?:\.mcmeta)?|shaders/.+\.(?:json|fsh|vsh)|(?:effects|wonder)/.+\.bin\.gz)|'
-    r'data/hk3gtl/(?:structures/(?:approved/[^/]+\.json|.+\.bin\.(?:gz|xz)|ae_nexus_a1\.nbt|jei_materials/(?:i\d+(?:_\d+)?|s\d+)\.txt)|'
+    r'data/hk3gtl/(?:structures/(?:approved/[^/]+\.json|.+\.bin\.(?:gz|xz)|ae_nexus_a1\.nbt|w14_legacy_surfaces\.json|jei_materials/(?:i\d+(?:_\d+)?|s\d+)\.txt)|'
     r'catalog/(?:industrial_(?:content|expansion_fluids|expansion_items|support_items)|natural_supply_sources|world_bubble_resources|multiblock_pattern_library)\.json|'
     r'(?:advancements|calendar|compact_architecture|dimension|dimension_type|guide|loot_tables|'
     r'narrative|recipes|research|sgjourney|worldgen)/.+\.json)|'

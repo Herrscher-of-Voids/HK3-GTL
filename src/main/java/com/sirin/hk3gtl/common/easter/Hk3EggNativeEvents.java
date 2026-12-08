@@ -46,7 +46,7 @@ public final class Hk3EggNativeEvents {
         if(p.tickCount%100==0){
             Hk3EggProduction.poll(p);
             var data=Hk3ResearchData.get(p);var scope=Hk3ResearchTeams.scope(p.server,p.getUUID());
-            long done=Hk3ResearchPlans.all().keySet().stream().filter(id->data.completed(scope,id)).count();
+            long done=Hk3ResearchCatalog.bundled().mainline().stream().filter(id->data.completed(scope,id)).count();
             Hk3EggRuntime.observe(p,"research_count",Map.of("completed",Long.toString(done)));
         }
     }

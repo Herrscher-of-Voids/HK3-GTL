@@ -109,8 +109,9 @@ public final class Hk3PhoneAppService {
     }
     private static CompoundTag civilizationView(ServerPlayer p){
         var data=Hk3ResearchData.get(p);var scope=Hk3ResearchTeams.scope(p.server,p.getUUID());var v=view("civilization");
-        int done=0;for(String id:Hk3ResearchPlans.all().keySet())if(data.completed(scope,id))done++;
-        v.putInt("ResearchDone",done);v.putInt("ResearchTotal",Hk3ResearchPlans.all().size());
+        var mainline=Hk3ResearchCatalog.bundled().mainline();
+        int done=0;for(String id:mainline)if(data.completed(scope,id))done++;
+        v.putInt("ResearchDone",done);v.putInt("ResearchTotal",mainline.size());
         v.putInt("Archives",unlocked(p).size());v.putInt("ArchiveTotal",Hk3NarrativeNodes.totalCount());
         v.putInt("Members",data.members(scope).size());
         var status=com.sirin.hk3gtl.common.civ.Hk3CivilizationService.status(p);

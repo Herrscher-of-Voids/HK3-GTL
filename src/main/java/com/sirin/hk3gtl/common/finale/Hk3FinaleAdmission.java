@@ -2,7 +2,6 @@ package com.sirin.hk3gtl.common.finale;
 
 import com.sirin.hk3gtl.common.research.*;
 import com.sirin.hk3gtl.common.review.*;
-import com.sirin.hk3gtl.common.communication.*;
 import com.sirin.hk3gtl.common.badending.Hk3BadEndingData;
 import com.sirin.hk3gtl.common.dimension.*;
 import com.sirin.hk3gtl.common.dialogue.DialogueSessionManager;
@@ -25,20 +24,18 @@ public final class Hk3FinaleAdmission {
     public static Hk3FinaleRequirements.Evaluation evaluate(ServerPlayer p){
         UUID actor=p.getUUID(),team=Hk3ResearchTeams.scope(p.server,actor);
         var research=Hk3ResearchData.get(p);var reviews=Hk3ReviewData.get(p.server);
-        var completed=Hk3ResearchExecutionContracts.all().keySet().stream().filter(id->research.completed(team,id)).sorted().toList();
+        var mainline=Hk3ResearchCatalog.bundled().mainline();
+        var completed=mainline.stream().filter(id->research.completed(team,id)).sorted().toList();
         var facts=new HashMap<String,Hk3FinaleRequirements.Fact>();
-        facts.put("research",recorded(Hk3ResearchExecutionContracts.all().size()==100&&completed.size()==100,
+        facts.put("research",recorded(mainline.size()==100&&completed.size()==100,
             "industrial_research_account:"+String.join(",",completed),"本队已完成 "+completed.size()+" / 100 项"));
         facts.put("first_person",recorded(reviews.experienced(actor,Hk3ReviewLedger.Kind.FIRST),"reviews:personal:first","请亲自完成一审会面"));
         facts.put("second_person",recorded(reviews.experienced(actor,Hk3ReviewLedger.Kind.SECOND),"reviews:personal:second","请亲自完成二审会面"));
         UUID permit=reviews.settlement(team,Hk3ReviewLedger.Kind.SECOND);
         facts.put("second_team",recorded(permit!=null,"reviews:settlement:"+permit,"当前团队尚无二审许可"));
-        var communication=Hk3CommunicationCompletion.status(Hk3TeamContactData.get(p.server),Hk3PersonalCommunicationData.get(p.server),actor);
-        facts.put("communication",recorded(communication.complete(),"personal_communication:six_groups","尚缺："+String.join("、",communication.missing())));
         var civilizationFacts=com.sirin.hk3gtl.common.civ.Hk3CivilizationService.facts(p.server,research,reviews,team);
         int currentLevel=com.sirin.hk3gtl.common.civ.Hk3CivilizationRules.achieved(civilizationFacts::contains);
         facts.put("c7",recorded(currentLevel==7,"civilization:current_c7","当前核验 C"+currentLevel+"；目标 C7"));
-        facts.put("archive",com.sirin.hk3gtl.common.narrative.Hk3FormalArchive.evaluate(p).fact());
         for(int i=1;i<=15;i++){
             String role=String.format(Locale.ROOT,"W%02d",i);facts.put(role,engineering(p,research,team,role));
         }
@@ -92,7 +89,6 @@ public final class Hk3FinaleAdmission {
         if(bad.getStage(p.getUUID())==Hk3BadEndingData.STAGE_ERASED)return message(p,"请先完成坏结局收尾；历史将保留。",0);
         var result=evaluate(p);if(!result.ready())return message(p,summary(p,result),0);
         var level=p.server.getLevel(Hk3Dimensions.IMAGINARY);if(level==null)return message(p,"终审维度不可用，未创建申请。",0);
-        com.sirin.hk3gtl.common.entity.VoidQueenSirinEntity.ensurePlatformAndEntity(level);
         UUID meeting=bad.beginQualifiedEncounter(p.getUUID(),result);
         if(meeting==null)return message(p,"当前会面状态不允许新申请。",0);
         boolean begun=Hk3FinaleData.get(p.server).change(l->l.begin(p.getUUID(),meeting,result,"F01"));
@@ -110,13 +106,11 @@ public final class Hk3FinaleAdmission {
     private static int enter(ServerPlayer p){
         var level=p.server.getLevel(Hk3Dimensions.IMAGINARY);if(level==null)return message(p,"终审维度暂不可用，已保留会面记录。",0);
         if(com.sirin.hk3gtl.common.badending.SirinBadEndingManager.isCinematicBusy())return message(p,"演出正在进行，稍后可恢复本次会面。",0);
-        if(p.level()!=level){
-            com.sirin.hk3gtl.common.entity.VoidQueenSirinEntity.ensurePlatformAndEntity(level);
+        if(p.level()!=level||!ImaginaryDimensionHandler.isOnPlatform(p)){
             p.closeContainer();
-            p.teleportTo(level,Hk3Dimensions.SPAWN_X+0.5,Hk3Dimensions.SPAWN_Y,Hk3Dimensions.SPAWN_Z+0.5,0,0);
-            if(p.level()!=level)return message(p,"传送未完成，保留记录，可稍后恢复。",0);
+            if(!ImaginaryDimensionHandler.teleportToPlatform(p,level))return message(p,"未能抵达终审平台，会面记录已保留。",0);
             Hk3FinalePlayerMode.enter(p);
-            return message(p,"本次资格已固定。触碰裂隙、等待登场后，右键开始或继续会面。",1);
+            return message(p,"本次资格已固定。请右键平台中央的虚数裂隙，或右键已经现身的西琳继续会面。",1);
         }
         return DialogueSessionManager.startDialogue(p,"sirin_finale")?1:0;
     }

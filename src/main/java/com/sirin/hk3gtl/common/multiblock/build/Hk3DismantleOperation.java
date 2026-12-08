@@ -49,7 +49,8 @@ final class Hk3DismantleOperation {
                         || part.getControllers().stream().anyMatch(other -> other != controller)) return false;
             }
         }
-        if (Hk3StructureBlocks.matches(actual, expected) || expected.getBlock() instanceof ActiveBlock active
+        if (Hk3StructureBlocks.matches(actual, expected) || plan.matchesAdditionalSurface(index, actual, expected)
+                || expected.getBlock() instanceof ActiveBlock active
                 && actual == active.changeActive(expected,!active.isActive(expected))) return true;
         return plan.isMachinePartSlot(plan.x(index),plan.y(index),plan.z(index))
                 && Hk3InterfacePredicates.isInterface(actual);

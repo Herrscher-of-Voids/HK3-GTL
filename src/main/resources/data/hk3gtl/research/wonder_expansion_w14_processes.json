@@ -4,6 +4,7 @@
   "recipes": [
     {
       "id": "wonder_w14_x46_fresh_seed_to_unstable_world",
+      "circuit": 6,
       "role": "W14",
       "zh_name": "新制种子与模拟世界直联",
       "purpose": "独立新料制种后构造模拟世界；二十四件载体分别覆盖种子与世界载体，不依赖回收世界。",
@@ -79,6 +80,7 @@
     },
     {
       "id": "wonder_w14_x46_fresh_seed_to_stable_world",
+      "circuit": 5,
       "role": "W14",
       "zh_name": "新制种子稳界全线",
       "purpose": "独立制种、构造与稳界；四件锚件及各阶段介质均消耗，是循环以外的完整新制来源。",
@@ -233,6 +235,7 @@
     },
     {
       "id": "wonder_w14_x46_world_stabilization_anchor_line",
+      "circuit": 14,
       "role": "W14",
       "zh_name": "锚件新料与稳界直联",
       "purpose": "四件锚件均由原锚件配方的新料现场制作后消耗，不把世界模型当作免费实体锚。",
@@ -301,6 +304,7 @@
     },
     {
       "id": "wonder_w14_x46_stable_world_inline_termination",
+      "circuit": 8,
       "role": "W14",
       "zh_name": "终止组件直装与世界退役",
       "purpose": "现场装终止组件再退役稳定世界；只返原有一件种子和残骸，核心、板材与介质不返还。",
@@ -370,6 +374,7 @@
     },
     {
       "id": "wonder_w14_x46_unstable_world_stabilize_and_retire",
+      "circuit": 12,
       "role": "W14",
       "zh_name": "不稳世界稳界后退役",
       "purpose": "先消耗锚件和稳界介质使世界稳定，再正常终止；不凭空返尚未形成的完整容器。",
@@ -438,6 +443,7 @@
     },
     {
       "id": "wonder_w14_x46_termination_maintenance_specimen_line",
+      "circuit": 9,
       "role": "W14",
       "zh_name": "世界退役与维护样件联制",
       "purpose": "退役只返种子和残骸；四件维护样件另耗完整锚件、纳米群和魂钢，不按世界泡名称猜可回收物。",
@@ -524,6 +530,7 @@
     },
     {
       "id": "wonder_w14_x46_termination_reverse_specimen_line",
+      "circuit": 10,
       "role": "W14",
       "zh_name": "世界模型提取与逆向样件联线",
       "purpose": "按原模型恢复配方补入重构材，内部模型支撑一次探头观测后作为实体返出；不生成研究事实。",
@@ -601,6 +608,7 @@
     },
     {
       "id": "wonder_w14_x46_termination_world_bubble_sample_line",
+      "circuit": 11,
       "role": "W14",
       "zh_name": "世界退役与物理观测样品",
       "purpose": "恢复后消耗该模型制四份样品，保留石英岩、稳定液和退役冷却成本；不额外返模型。",
@@ -748,6 +756,7 @@
     },
     {
       "id": "wonder_w14_x46_observation_guided_world_construction",
+      "circuit": 7,
       "role": "W14",
       "zh_name": "实体观测反馈的世界泡联建",
       "purpose": "消耗四份世界泡样品与两份逆向样件作实体反馈，将联建工时由4800t缩至2400t；完整保留原联建全部种子、材料、锚件、模型工装及废液，不授予研究事实。",
@@ -840,6 +849,7 @@
     },
     {
       "id": "wonder_w14_x46_world_retirement_cognitive_feedstock",
+      "circuit": 13,
       "role": "W14",
       "zh_name": "世界退役与认知复材实体联制",
       "purpose": "模型恢复后完成维护样件和四批认知复材；种子、残骸、模型各返一件，复材另耗全部魂钢、机壳、纳米群及功能工装。",

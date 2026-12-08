@@ -1,5 +1,7 @@
 package com.sirin.hk3gtl.mixin.ae;
 
+import static com.sirin.hk3gtl.common.integration.ae.exact.Hk3ExactPlanner.ROUTE_SHORTAGE;
+
 import appeng.api.config.CpuSelectionMode;
 import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.crafting.ICraftingCPU;
@@ -149,7 +151,7 @@ public abstract class Hk3NexusConfirmMenuMixin extends AEBaseMenu implements Hk3
         selectedCpu = preview.host().availableCpu();
         hk3gtl$routes = List.of();
         hk3gtl$chanceText = "";
-        if (preview.planningFailed()) {
+        if (preview.planningFailed() || ROUTE_SHORTAGE.equals(preview.reason()) && preview.probabilityNeeds().isEmpty()) {
             autoStart = false;
             hk3gtl$failureText = preview.reason();
             plan = preview.partialSummary();

@@ -27,6 +27,7 @@ import java.util.*;
 public final class Hk3LargeStructurePattern extends BlockPattern {
     public static final String BOUNDS_KEY = "hk3gtlLargeBounds";
     private static final String COPPER_CELLS_KEY = "hk3gtlCopperCells";
+    private static final int PREFETCH_GROUPS = 4;
     private final MultiblockMachineDefinition definition;
     private final String architectureId;
     private final int[] size, controller;
@@ -125,9 +126,8 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         private Bounds bounds;
         private LongOpenHashSet active, copper;
         private long[] activeCells;
-        private int turn, cursor = -1;
-        private long sourceChunk = -1;
-        private long[] chunks;
+        private int turn, cursor = -1, groupX, groupZ;
+        private long groupEnd;
         private long deadline = Long.MAX_VALUE;
         private boolean started, dirty;
 
@@ -136,7 +136,7 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
         public boolean dirty() { return dirty; }
         public void missingChunk() { dirty = true; }
         public boolean changed(BlockPos pos, BlockState state) {
-            if (!started || matchesCopperCell(copper, pos, state)) return false;
+            if (!started || !bounds.contains(pos) || matchesCopperCell(copper, pos, state)) return false;
             int index = cellIndex(activeCells != null ? activeCells : cells(), center, turn, pos);
             if (center.equals(pos) || index >= 0 && index < cursor) dirty = true;
             return dirty;
@@ -171,23 +171,25 @@ public final class Hk3LargeStructurePattern extends BlockPattern {
                 long at = cells[cursor] >>> 16;
                 int state = (int) (cells[cursor] & 65535);
                 if (at == controlAt) { cursor++; continue; }
-                setPosition(pos, center, cellX(at) - controller[0], cellY(at) - controller[1], cellZ(at) - controller[2], turn);
-                if (loading != null) {
-                    long group = (at >>> 8) / size[1];
-                    if (sourceChunk != group) {
-                        sourceChunk = group;
-                        int x = cellX(at) & ~15, z = cellZ(at) & ~15;
+                long row = at >>> 8;
+                if (row >= groupEnd) {
+                    long group = row / size[1];
+                    int depthGroups = (size[2] + 15) >> 4;
+                    int x = (int) (group / depthGroups) << 4, z = (int) (group % depthGroups) << 4;
+                    groupEnd = (group + 1) * size[1];
+                    groupX = x - controller[0];
+                    groupZ = z - controller[2];
+                    if (loading != null) {
                         var a = worldPosition(center, new int[]{x, 0, z}, turn);
-                        var b = worldPosition(center, new int[]{Math.min(x + 15, size[0] - 1), 0, Math.min(z + 15, size[2] - 1)}, turn);
-                        int minX = Math.min(a.getX(), b.getX()) >> 4, maxX = Math.max(a.getX(), b.getX()) >> 4;
-                        int minZ = Math.min(a.getZ(), b.getZ()) >> 4, maxZ = Math.max(a.getZ(), b.getZ()) >> 4;
-                        chunks = new long[(maxX - minX + 1) * (maxZ - minZ + 1)];
-                        int i = 0;
-                        for (int cx = minX; cx <= maxX; cx++) for (int cz = minZ; cz <= maxZ; cz++) chunks[i++] = ChunkPos.asLong(cx, cz);
+                        var b = worldPosition(center, new int[]{Math.min(x + 15, size[0] - 1), 0,
+                                Math.min(z + 16 * PREFETCH_GROUPS - 1, size[2] - 1)}, turn);
+                        loading.retainChunkGroup(a, b);
                     }
-                    loading.checkpoint(pos, chunks, deadline);
                 }
-                BlockState actual = world.world.getBlockState(pos);
+                setPosition(pos, center, groupX + ((int) at & 15), (int) (row - groupEnd) + size[1] - controller[1],
+                        groupZ + ((int) (at >>> 4) & 15), turn);
+                if (loading != null && (cursor & 1023) == 0) loading.checkpoint(deadline);
+                BlockState actual = loading == null ? world.world.getBlockState(pos) : loading.readLargeBlockState(pos);
                 if (Hk3InterfacePredicates.isInterface(actual)) {
                     if (!matchPart(world, access, pos.immutable(), universal, savePredicate)) { activeCells = null; return false; }
                 } else {

@@ -2186,6 +2186,7 @@
     },
     {
       "id": "wonder_w14_model_guided_world_construction",
+      "circuit": 2,
       "role": "W14",
       "zh_name": "模型引导的模拟世界泡联建",
       "purpose": "只制造模拟世界泡物品，合并原构造和稳定工步；不捕获真实维度、不生成真实世界操作回执。",
@@ -2262,6 +2263,7 @@
     },
     {
       "id": "wonder_w14_simulated_world_model_recovery",
+      "circuit": 3,
       "role": "W14",
       "zh_name": "模拟世界泡拆解与模型回收",
       "purpose": "消耗已稳定模拟体及终止组件，回收容器、种子和实体模型；不处理真实世界泡。",
@@ -2374,6 +2376,7 @@
     },
     {
       "id": "wonder_w14_unstable_world_salvage",
+      "circuit": 4,
       "role": "W14",
       "zh_name": "失稳模拟体定向拆解",
       "purpose": "不强行稳定不合格模拟体，将其拆回模型载体和待校准壳并消耗新核心。",

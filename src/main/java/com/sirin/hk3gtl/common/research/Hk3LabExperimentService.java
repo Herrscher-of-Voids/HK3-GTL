@@ -16,6 +16,7 @@ import com.sirin.hk3gtl.common.constants.Hk3Values;
 import com.sirin.hk3gtl.common.registration.Hk3IndustrialContent;
 import java.util.*;
 import com.sirin.hk3gtl.common.config.Hk3ResearchSettings;
+import static com.sirin.hk3gtl.common.recipe.Hk3SingularityRecipes.RESEARCH;
 import static com.sirin.hk3gtl.common.research.Hk3ResearchMaterialPayment.Requirement;
 
 public final class Hk3LabExperimentService {
@@ -26,7 +27,7 @@ public final class Hk3LabExperimentService {
         return new Requirement(s -> s.is(tag),count,tool);
     }
     public static Hk3ResearchStartService.Result start(ServerPlayer player,UUID scope,String facility,int lab,boolean available,String research) {
-        if (!Hk3ResearchSettings.enabled()) return Hk3ResearchStartService.Result.UNAVAILABLE;
+        if (!Hk3ResearchSettings.enabled() || !Hk3ResearchCatalog.available(research)) return Hk3ResearchStartService.Result.UNAVAILABLE;
         var data=Hk3ResearchData.get(player);
         if(!available || !data.isMember(player.getUUID(),scope))return Hk3ResearchStartService.Result.UNAVAILABLE;
         String id=Hk3LabExperimentRules.next(research,data.hasLabBaseline(scope));
@@ -49,6 +50,12 @@ public final class Hk3LabExperimentService {
             needs.add(new Requirement(s -> s.is(Items.PAPER),16,false));
         } else if (research.equals("RN-OPR")) {
             needs.add(new Requirement(s -> s.is(Items.PAPER),3,false));
+        } else if (research.equals(RESEARCH)) {
+            var casing = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                    new ResourceLocation("hk3gtl", "voltage_machine_casing_qcv"));
+            needs.add(new Requirement(s -> s.is(casing),1,true));
+            needs.add(new Requirement(s -> s.is(Items.PAPER),2,false));
+            eut=Hk3Values.VA_LONG[19];
         } else {
             needs.add(tag("gtceu:circuits/max",2));needs.add(new Requirement(s -> s.is(Items.PAPER),4,false));
             if(!spec.baseline())needs.add(new Requirement(s -> s.is(Hk3IndustrialContent.items().get("imitation_corruption_core").get()),1,true));

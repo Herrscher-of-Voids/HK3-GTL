@@ -25,9 +25,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
+import java.util.Arrays;
 import java.util.Set;
 
-/** 分批读取真实区块；原匹配器及形成回调共用同一份只读证据。 */
+/** 为原生匹配及成型回调读取真实区块。 */
 public final class Hk3PatternLoading implements AutoCloseable {
     private static final ThreadLocal<Hk3PatternLoading> CURRENT=new ThreadLocal<>();
     private static volatile Hk3PatternLoading ACTIVE;
@@ -37,7 +38,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
     }
     final MultiblockControllerMachine controller;
     final ServerLevel level;
-    private boolean forming,rollingBack;
+    private boolean forming,rollingBack,loadingNativeChunk;
     private LevelChunk cachedChunk;
     private long cachedChunkKey;
     private final Direction facing,up;
@@ -54,6 +55,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
     private boolean transferred;
     private final Hk3NativeWonderCheck nativeCheck;
     private final Hk3LargeStructurePattern.Check largeCheck;
+    private final LevelChunk[] largeChunks;
 
     Hk3PatternLoading(MultiblockControllerMachine controller){
         this.controller=controller;level=(ServerLevel)controller.getLevel();
@@ -63,36 +65,52 @@ public final class Hk3PatternLoading implements AutoCloseable {
         var pattern=controller.getPattern();
         nativeCheck=pattern instanceof Hk3NativeWonderPattern wonder?new Hk3NativeWonderCheck(this,wonder):null;
         largeCheck=pattern instanceof Hk3LargeStructurePattern large?large.newCheck(this):null;
+        largeChunks=largeCheck!=null?new LevelChunk[4]:null;
     }
 
     public static Hk3PatternLoading current(Level level){
         if(ACTIVE==null)return null;
-        var loading=CURRENT.get();return loading!=null&&loading.level==level&&!loading.rollingBack?loading:null;
+        var loading=CURRENT.get();return loading!=null&&loading.level==level&&!loading.rollingBack&&!loading.loadingNativeChunk?loading:null;
     }
     static Hk3NativeWonderCheck currentNative(){
         if(ACTIVE==null)return null;
-        var loading=CURRENT.get();return loading!=null&&!loading.forming&&!loading.rollingBack?loading.nativeCheck:null;
+        var loading=CURRENT.get();return loading!=null&&!loading.forming&&!loading.rollingBack&&!loading.loadingNativeChunk?loading.nativeCheck:null;
     }
     boolean running(){return CURRENT.get()==this;}
-    void openNativeChunk(long key){
-        if(!window.ready(0,1,index->key,index->index+1))throw PENDING;
-        cachedChunk=level.getChunkSource().getChunkNow(ChunkPos.getX(key),ChunkPos.getZ(key));
-        if(cachedChunk==null)throw PENDING;
-        cachedChunkKey=key;
-    }
-    void closeNativeChunk(){cachedChunk=null;}
     private LevelChunk liveChunk(BlockPos pos){
         int x=pos.getX()>>4,z=pos.getZ()>>4;
         long key=ChunkPos.asLong(x,z);
         if(cachedChunk!=null&&key==cachedChunkKey)return cachedChunk;
+        var chunk=level.getChunkSource().getChunkNow(x,z);
+        if(chunk==null&&nativeCheck!=null){
+            // 区块加载回调直接读世界，不进入当前成型检查。
+            loadingNativeChunk=true;
+            try{chunk=level.getChunk(x,z);}
+            finally{loadingNativeChunk=false;}
+        }
         cachedChunkKey=key;
-        return cachedChunk=level.getChunkSource().getChunkNow(x,z);
+        return cachedChunk=chunk;
     }
     public Hk3LargeStructurePattern.Check largeCheck(){return largeCheck;}
-    public void checkpoint(BlockPos pos,long[] chunks,long deadline){
-        if(System.nanoTime()>=deadline||!window.ready(0,chunks.length,index->chunks[index],index->index+1)
-                ||liveChunk(pos)==null)throw PENDING;
+    public void retainChunkGroup(BlockPos a, BlockPos b) {
+        window.retainRectangle(Math.min(a.getX(), b.getX()) >> 4, Math.min(a.getZ(), b.getZ()) >> 4,
+                Math.max(a.getX(), b.getX()) >> 4, Math.max(a.getZ(), b.getZ()) >> 4);
     }
+    public void checkpoint(long deadline) {
+        if (System.nanoTime() >= deadline) throw PENDING;
+    }
+    public BlockState readLargeBlockState(BlockPos pos) {
+        int x=pos.getX()>>4,z=pos.getZ()>>4;
+        int slot=((x&1)<<1)|(z&1);
+        var chunk=largeChunks[slot];
+        if(chunk==null||chunk.getPos().x!=x||chunk.getPos().z!=z){
+            chunk=level.getChunkSource().getChunkNow(x,z);
+            if(chunk==null)throw PENDING;
+            largeChunks[slot]=chunk;
+        }
+        return chunk.getBlockState(pos);
+    }
+    boolean scansLargeStructure(){return largeCheck!=null;}
     private boolean streaming(){return nativeCheck!=null||largeCheck!=null;}
     boolean keepsSnapshots(){return !streaming();}
     static boolean needsSnapshots(MultiblockControllerMachine controller){
@@ -136,11 +154,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
         if(level.isOutsideBuildHeight(pos))return Blocks.VOID_AIR.defaultBlockState();
         if(streaming()){
             var chunk=liveChunk(pos);
-            if(chunk==null){
-                if(nativeCheck!=null)nativeCheck.missingChunk();
-                if(largeCheck!=null)largeCheck.missingChunk();
-                throw PENDING;
-            }
+            if(chunk==null){largeCheck.missingChunk();throw PENDING;}
             return chunk.getBlockState(pos);
         }
         long key=ChunkPos.asLong(pos.getX()>>4,pos.getZ()>>4);
@@ -170,7 +184,7 @@ public final class Hk3PatternLoading implements AutoCloseable {
         snapshot(ChunkPos.asLong(pos.getX()>>4,pos.getZ()>>4));return true;
     }
     void changed(BlockPos pos,BlockState state){
-        if(nativeCheck!=null){nativeCheck.changed(pos);return;}
+        if(nativeCheck!=null){nativeCheck.changed(pos,state);return;}
         if(largeCheck!=null){if(largeCheck.changed(pos,state))revision++;return;}
         long key=ChunkPos.asLong(pos.getX()>>4,pos.getZ()>>4);
         var data=snapshots.get(key);
@@ -183,14 +197,13 @@ public final class Hk3PatternLoading implements AutoCloseable {
         section.set(pos.getX()&15,pos.getY()&15,pos.getZ()&15,state);revision++;
     }
     int check(long deadline){
-        if(nativeCheck!=null){if(nativeCheck.dirty())return -1;nativeCheck.deadline(deadline);}
         if(largeCheck!=null){if(largeCheck.dirty())return -1;largeCheck.deadline(deadline);}
         if(!controller.getPatternLock().tryLock())return 0;
         long before=revision;
         if(!streaming()){retainedPositions.clear();cleanroomReceivers.clear();liveReadChunks.clear();}
         ACTIVE=this;CURRENT.set(this);
         try{
-            if(!controller.checkPattern())return -1;
+            if(!controller.checkPattern()||nativeCheck!=null&&nativeCheck.dirty())return -1;
             if(revision!=before)return 0;
             Set<ICleanroomReceiver> receivers=controller.getMultiblockState().getMatchContext().getOrDefault("cleanroomReceiver",Set.of());
             for(var entry:cleanroomReceivers.long2ObjectEntrySet())if(receivers.contains(entry.getValue()))retainedPositions.add(entry.getLongKey());
@@ -199,12 +212,17 @@ public final class Hk3PatternLoading implements AutoCloseable {
             controller.onStructureFormed();
             if(!controller.isFormed())return -1;
             Hk3WorkingChunks.collect(controller,pos->retainedPositions.add(pos.asLong()));
+            if(nativeCheck!=null&&nativeCheck.dirty()){rollbackFormation();return -1;}
             if(revision!=before){rollbackFormation();return 0;}
             return 1;
         }catch(Pending pending){
             if(controller.isFormed())rollbackFormation();
             return 0;
-        }finally{forming=false;rollingBack=false;cachedChunk=null;CURRENT.remove();ACTIVE=null;controller.getPatternLock().unlock();}
+        }finally{
+            forming=false;rollingBack=false;cachedChunk=null;
+            if(largeChunks!=null)Arrays.fill(largeChunks,null);
+            CURRENT.remove();ACTIVE=null;controller.getPatternLock().unlock();
+        }
     }
     private void rollbackFormation(){
         rollingBack=true;

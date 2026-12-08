@@ -1,7 +1,6 @@
 package com.sirin.hk3gtl.common.worldbubble;
 
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
-import com.sirin.hk3gtl.common.machine.Hk3RecipeCalculationHelper;
 import com.sirin.hk3gtl.common.machine.ParallelData;
 import com.sirin.hk3gtl.common.machine.research.Hk3ResearchProcessMachine;
 import com.sirin.hk3gtl.common.research.Hk3ProcessReceipts;
@@ -10,11 +9,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
 
 /** W14跨配方逐泡预留、完成结算和同目标生命周期。 */
 public final class Hk3W14WorldTaskService {
@@ -55,26 +52,6 @@ public final class Hk3W14WorldTaskService {
         }
         running.data = running.data.copy(); running.data.put(BATCHES, list);
     }
-    public static ParallelData limit(Hk3ResearchProcessMachine machine, ParallelData plan, Function<GTRecipe, GTRecipe> modifier) {
-        var available = new EnumMap<Hk3WorldBubbleLedger.SimulationState, Long>(Hk3WorldBubbleLedger.SimulationState.class);
-        for (var state : List.of(Hk3WorldBubbleLedger.SimulationState.CREATED, Hk3WorldBubbleLedger.SimulationState.STABLE))
-            available.put(state, (long) targets(machine, state).size());
-        var originals = new ArrayList<GTRecipe>(); var processed = new ArrayList<GTRecipe>(); var parallels = new ArrayList<Long>();
-        for (int i = 0; i < plan.getOriginRecipeList().size(); i++) {
-            var original = plan.getOriginRecipeList().get(i);
-            var process = Hk3W14WorldProcesses.of(Hk3ProcessReceipts.snapshot(original));
-            long count = plan.getParallels()[i]; var state = process.inputState();
-            if (state != null) {
-                count = Math.min(count, available.get(state) / process.bubbles());
-                available.put(state, available.get(state) - count * process.bubbles());
-            }
-            if (count == 0) continue;
-            originals.add(original); parallels.add(count);
-            processed.add(count == plan.getParallels()[i] ? plan.getProcessedRecipeList().get(i)
-                    : Hk3RecipeCalculationHelper.multipleRecipe(modifier.apply(original.copy()), count));
-        }
-        return originals.isEmpty() ? null : new ParallelData(originals, parallels.stream().mapToLong(Long::longValue).toArray(), false, processed);
-    }
     public static void reset(GTRecipe recipe) {
         recipe.data.remove(OPERATIONS); recipe.data.remove(OWNER); recipe.data.remove(TEAM); recipe.data.remove(TICK);
     }
@@ -108,54 +85,57 @@ public final class Hk3W14WorldTaskService {
                             || tx.phase() == Hk3WorldBubbleLedger.Phase.CANCELLED) return false;
                 }
             }
-            return true;
         }
-        var required = new EnumMap<Hk3WorldBubbleLedger.SimulationState, Long>(Hk3WorldBubbleLedger.SimulationState.class);
-        for (var raw : groups) {
-            var group = (CompoundTag) raw;
-            var state = Hk3W14WorldProcesses.of(group.getCompound("Receipt")).inputState();
-            if (state != null) required.merge(state, group.getLong("Count"), Long::sum);
-        }
-        return required.entrySet().stream().allMatch(entry -> entry.getValue() <= targets(machine, entry.getKey()).size());
+        return true;
     }
     public static void started(Hk3ResearchProcessMachine machine, GTRecipe recipe) {
         if (recipe.data.contains(OPERATIONS)) return;
-        var groups = batches(recipe).copy();
-        if (groups.isEmpty()) return;
+        var batches = batches(recipe);
+        if (batches.isEmpty()) return;
         var ledger = data(machine).ledger();
         var candidates = new EnumMap<Hk3WorldBubbleLedger.SimulationState, List<UUID>>(Hk3WorldBubbleLedger.SimulationState.class);
         var offsets = new EnumMap<Hk3WorldBubbleLedger.SimulationState, Integer>(Hk3WorldBubbleLedger.SimulationState.class);
-        for (var state : List.of(Hk3WorldBubbleLedger.SimulationState.CREATED, Hk3WorldBubbleLedger.SimulationState.STABLE)) {
-            candidates.put(state, targets(machine, state)); offsets.put(state, 0);
-        }
+        var operations = new ListTag();
         long count = 0;
-        for (var raw : groups) {
-            var group = (CompoundTag) raw; group.putUUID(OPERATION, UUID.randomUUID());
-            var process = Hk3W14WorldProcesses.of(group.getCompound("Receipt")); count += group.getLong("Count");
-            if (process.creates()) continue;
-            var state = process.inputState(); int offset = offsets.get(state);
+        for (var raw : batches) {
+            var batch = (CompoundTag) raw;
+            var process = Hk3W14WorldProcesses.of(batch.getCompound("Receipt"));
+            var state = process.inputState();
+            var targets = state == null ? List.<UUID>of() : candidates.computeIfAbsent(state, key -> targets(machine, key));
+            int offset = state == null ? 0 : offsets.getOrDefault(state, 0);
+            long recorded = batch.getLong("Count");
+            // 实物先扣除，世界泡只按已有记录预留。
+            if (state != null) recorded = Math.min(recorded, targets.size() - offset);
+            if (recorded == 0) continue;
+            var group = batch.copy();
+            group.putUUID(OPERATION, UUID.randomUUID());
+            group.putLong("Count", recorded);
+            operations.add(group);
+            count += recorded;
+            if (state == null) continue;
             var action = switch (process.stage()) {
                 case TERMINATE -> Hk3WorldBubbleLedger.Action.TERMINATE_SIMULATION;
                 case DISCARD -> Hk3WorldBubbleLedger.Action.DISCARD_SIMULATION;
                 default -> Hk3WorldBubbleLedger.Action.STABILIZE_SIMULATION;
             };
-            for (long i = 0; i < group.getLong("Count"); i++)
+            for (long i = 0; i < recorded; i++)
                 ledger.begin(operation(group, i), machine.getOwnerUUID(), Hk3WorldBubbleLedger.Domain.SIMULATED,
-                        candidates.get(state).get(offset++), action);
+                        targets.get(offset++), action);
             offsets.put(state, offset);
         }
-        recipe.data.put(OPERATIONS, groups);
+        recipe.data.put(OPERATIONS, operations);
         recipe.data.putUUID(OWNER, machine.getOwnerUUID()); recipe.data.putUUID(TEAM, machine.getResearchTeamUUID());
-        com.sirin.hk3gtl.common.easter.Hk3EggProductionData.get(machine.getLevel().getServer())
+        if (count > 0) com.sirin.hk3gtl.common.easter.Hk3EggProductionData.get(machine.getLevel().getServer())
                 .produced(machine.getOwnerUUID(), "receipt:167", count);
     }
     public static void completed(Hk3ResearchProcessMachine machine, GTRecipe recipe) {
-        if (!recipe.data.contains(OPERATIONS)) return;
+        var operations = recipe.data.getList(OPERATIONS, Tag.TAG_COMPOUND);
+        if (operations.isEmpty()) return;
         if (!ready(machine, recipe)) throw new IllegalStateException("W14世界泡批次归属或任务状态已改变");
         var level = machine.getLevel(); var server = level.getServer(); var world = data(machine);
         if (!recipe.data.contains(TICK)) { recipe.data.putLong(TICK, level.getGameTime()); machine.markDirty(); }
         try {
-            for (var raw : recipe.data.getList(OPERATIONS, Tag.TAG_COMPOUND)) {
+            for (var raw : operations) {
                 var group = (CompoundTag) raw; var process = Hk3W14WorldProcesses.of(group.getCompound("Receipt"));
                 for (long i = 0; i < group.getLong("Count"); i++) {
                     UUID operation = operation(group, i);

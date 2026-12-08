@@ -127,6 +127,7 @@ public class Hk3RecipeAdderImpl {
 
 
         Hk3ResearchProcessRecipes.register(approvedProvider);
+        Hk3SingularityRecipes.register(provider);
 
         // ── 研究矩阵配方 ──
         // 已彻底移除：研究矩阵由专用机器类 Hk3ResearchMatrixMachine 自行 serverTick 推进，

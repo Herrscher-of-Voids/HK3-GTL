@@ -63,7 +63,7 @@ public final class Hk3W15FxRenderer {
                 new Matrix4f(RenderSystem.getProjectionMatrix()),0,seconds,true,PREVIEW_BUFFERS);
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)return;
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES)return;
         Hk3W15FieldScenes.maintain();var mc=Minecraft.getInstance();
         var scenes=Hk3W15FieldScenes.scenes();
         if(mc.level==null||scenes.isEmpty()){clearSceneBuffers();return;}
@@ -89,9 +89,12 @@ public final class Hk3W15FxRenderer {
         double power=working?1:.58;
         RenderSystem.enableDepthTest();RenderSystem.disableCull();RenderSystem.depthMask(false);RenderSystem.enableBlend();
         RenderSystem.setShaderColor(1,1,1,1);RenderSystem.defaultBlendFunc();
-        waterShader.getUniform("Time").set((float)time);
-        waterShader.getUniform("Power").set((float)power);
-        water.bind();water.drawWithShader(origin,projection,waterShader);
+        var sea=waterShader;
+        if(sea!=null){
+            sea.getUniform("Time").set((float)time);
+            sea.getUniform("Power").set((float)power);
+            water.bind();water.drawWithShader(origin,projection,sea);
+        }
         buffers.update(time,power,idle,work,working,System.nanoTime());
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA,GlStateManager.DestFactor.ONE);
         RenderSystem.setShaderColor(1,1,1,working?1:.7f);drawBuffer(branches,origin,projection);drawBuffer(spirals,origin,projection);
@@ -239,6 +242,7 @@ public final class Hk3W15FxRenderer {
     @Mod.EventBusSubscriber(modid="hk3gtl",value=Dist.CLIENT,bus=Mod.EventBusSubscriber.Bus.MOD)
     public static final class Resources {
         @SubscribeEvent public static void shaders(RegisterShadersEvent event) throws java.io.IOException {
+            waterShader=null;
             clear();
             event.registerShader(new ShaderInstance(event.getResourceProvider(),new ResourceLocation("hk3gtl","w15_sea"),DefaultVertexFormat.POSITION),shader->waterShader=shader);
         }

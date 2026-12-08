@@ -10,9 +10,6 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
-/**
- * 通过JEI公开生命周期记录复制操作是否可以读取运行时，不保存运行时实例。
- */
 @JeiPlugin
 public final class Hk3JeiLifecyclePlugin implements IModPlugin {
     private static volatile boolean runtimeAvailable;

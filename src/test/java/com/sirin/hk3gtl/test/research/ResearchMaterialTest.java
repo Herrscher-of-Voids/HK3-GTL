@@ -51,7 +51,7 @@ public final class ResearchMaterialTest {
 
     /** 每项有正费用和材料路线，加载不自动授予知识/实验。 / Every topic has positive costs and a material alternative; loading grants nothing. */
     private static void plans() {
-        check(Hk3ResearchPlans.all().size()==100,"all topic plans");
+        check(Hk3ResearchPlans.all().keySet().equals(com.sirin.hk3gtl.common.research.Hk3ResearchCatalog.bundled().topics().keySet()),"all topic plans");
         for (var plan:Hk3ResearchPlans.all().values()) {
             check(plan.points()>0 && plan.ticks()>0 && !plan.materials().isEmpty(),"paid timed research");
             check(!plan.evidence().isBlank(),"explicit experimental requirement");

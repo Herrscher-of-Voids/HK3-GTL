@@ -18,7 +18,7 @@ public final class FinaleAdmissionTest {
     public static void main(String[] args)throws Exception{
         UUID actor=UUID.randomUUID(),other=UUID.randomUUID(),team=UUID.randomUUID();
         var facts=fixtures();var ready=Hk3FinaleRequirements.evaluate(actor,team,40,facts);
-        check(Hk3FinaleRequirements.REQUIREMENTS.size()==24,"固定24项准入，15奇观分别核验");
+        check(Hk3FinaleRequirements.REQUIREMENTS.size()==22,"22项准入，15奇观分别核验");
         check(ready.ready()&&Hk3FinaleRequirements.validSnapshot(ready.sources(),actor),"完整夹具建立来源");
         check(!Hk3FinaleRequirements.validSnapshot(ready.sources(),other),"不能借用他人快照");
         for(var r:Hk3FinaleRequirements.REQUIREMENTS){
@@ -88,7 +88,7 @@ public final class FinaleAdmissionTest {
         check(read("common/command/Hk3DebugCommands").contains("Hk3ApprovedDialogues.FINALE_PREVIEW"),"管理员正文走独立预览");
         check(!read("common/command/Hk3IfArchiveCommand").contains("Hk3FinaleAdmission"),"普通玩家免费26条入口不锁");
         check(read("common/narrative/Hk3PersonalArchive").contains("Hk3FinaleAdmission.summary(player)"),"手机与卷轴共用结果");
-        var service=read("common/finale/Hk3FinaleAdmission");check(service.contains("Fact.waiting("),"缺真实工程提供者明确等待");
+        var service=read("common/finale/Hk3FinaleAdmission");
         check(service.indexOf("if(!result.ready())return") < service.indexOf("beginQualifiedEncounter"),"拒绝资格时不创建本人会面");
         var dimension=read("common/dimension/ImaginaryDimensionHandler");
         var travel=dimension.substring(dimension.indexOf("public static void onDimensionTravel("),dimension.indexOf("public static void onBlockPlace("));

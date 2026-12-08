@@ -12,6 +12,10 @@ import com.sirin.hk3gtl.common.multiblock.pattern.Hk3LiquidLinePatterns;
 import com.sirin.hk3gtl.common.multiblock.pattern.Hk3W01HallLayout;
 import com.sirin.hk3gtl.common.multiblock.pattern.Hk3W01HallPattern;
 import com.sirin.hk3gtl.common.multiblock.pattern.Hk3StructureBlocks;
+import com.sirin.hk3gtl.common.multiblock.pattern.Hk3W14SurfaceStates;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+import net.minecraft.world.level.block.Block;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -65,7 +69,12 @@ public final class Hk3BuildPlans {
                 throw new IllegalStateException(wonder.researchRole()+"完整蓝图尚未完成，不能搭建或成型");
             InputStream input=Hk3PackedResources.resource(Hk3BuildPlans.class,ROOT+wonder.researchRole().toLowerCase(java.util.Locale.ROOT)+"_candidate.bin.gz");
             if(wonder.researchRole().equals("W11"))return new Hk3W11BuildPlan(input,controller.self().getBlockState().getBlock());
-            return new PackedPlan(input,controller.self().getBlockState().getBlock());
+            var plan = new PackedPlan(input,controller.self().getBlockState().getBlock());
+            if ("W14".equals(wonder.researchRole())) {
+                plan.allowGrassSpread = true;
+                plan.legacySurfaces = Hk3W14SurfaceStates.legacy();
+            }
+            return plan;
         }
         if (controller instanceof com.sirin.hk3gtl.common.machine.hyperion.Hk3HyperionMachine) {
             InputStream input = Hk3BuildPlans.class.getResourceAsStream(ROOT + "hyperion_construction.bin.gz");
@@ -186,6 +195,8 @@ public final class Hk3BuildPlans {
         private BitSet occupied;
         private IntOpenHashSet sparseOccupied;
         private final net.minecraft.world.level.block.Block controller;
+        private Int2ObjectMap<Block> legacySurfaces = Int2ObjectMaps.emptyMap();
+        private boolean allowGrassSpread;
         private int cursor;
         private boolean foundController;
         PackedPlan(InputStream compressed, net.minecraft.world.level.block.Block controller) {
@@ -198,6 +209,10 @@ public final class Hk3BuildPlans {
             int volume = Math.multiplyExact(Math.multiplyExact(width,height),depth);
             if ((long) size() * SPARSE_OCCUPANCY_RATIO < volume) sparseOccupied = new IntOpenHashSet(size());
             else occupied = new BitSet(volume);
+        }
+        @Override public boolean matchesAdditionalSurface(int index, BlockState actual, BlockState expected) {
+            return allowGrassSpread && Hk3StructureBlocks.isGrassSoil(expected) && Hk3StructureBlocks.isGrassSoil(actual)
+                    || legacySurfaces.get(positions[index]) == actual.getBlock();
         }
         @Override public boolean prepareStep() {
             if (input == null) return true;

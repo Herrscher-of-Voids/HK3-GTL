@@ -1266,6 +1266,7 @@
     },
     {
       "id": "industrial_experiment_vak",
+      "circuit": 14,
       "role": "I33",
       "requirements": [
         "RN-DKE",
@@ -1304,6 +1305,7 @@
     },
     {
       "id": "industrial_experiment_cjk",
+      "circuit": 10,
       "role": "I33",
       "requirements": [
         "RN-DKE",
@@ -1342,6 +1344,7 @@
     },
     {
       "id": "industrial_experiment_sek",
+      "circuit": 13,
       "role": "I33",
       "requirements": [
         "RN-DKE",
@@ -1380,6 +1383,7 @@
     },
     {
       "id": "industrial_experiment_jok",
+      "circuit": 12,
       "role": "I33",
       "requirements": [
         "RN-DKE",
@@ -1498,6 +1502,7 @@
     },
     {
       "id": "industrial_experiment_wcp",
+      "circuit": 1,
       "role": "I24",
       "requirements": [
         "RN-QLE",
@@ -1578,6 +1583,7 @@
     },
     {
       "id": "industrial_experiment_ued",
+      "circuit": 4,
       "role": "I11",
       "requirements": [
         "RN-UAA",
@@ -1696,6 +1702,7 @@
     },
     {
       "id": "industrial_experiment_hvi",
+      "circuit": 11,
       "role": "I33",
       "requirements": [
         "RN-HCC",
@@ -1735,6 +1742,7 @@
     },
     {
       "id": "industrial_experiment_bcc",
+      "circuit": 9,
       "role": "I33",
       "requirements": [
         "RN-WCP",
@@ -1775,6 +1783,7 @@
     },
     {
       "id": "industrial_experiment_wbc",
+      "circuit": 15,
       "role": "I33",
       "requirements": [
         "RN-BCC",
@@ -1815,6 +1824,7 @@
     },
     {
       "id": "industrial_experiment_wtr",
+      "circuit": 16,
       "role": "I33",
       "requirements": [
         "RN-WBC",
@@ -1935,6 +1945,7 @@
     },
     {
       "id": "industrial_experiment_swr",
+      "circuit": 14,
       "role": "I32",
       "requirements": [
         "RN-SWS",
@@ -1974,6 +1985,7 @@
     },
     {
       "id": "industrial_experiment_vrc",
+      "circuit": 16,
       "role": "I32",
       "requirements": [
         "RN-UED",
@@ -2053,6 +2065,7 @@
     },
     {
       "id": "industrial_experiment_upr",
+      "circuit": 5,
       "role": "I11",
       "requirements": [
         "RN-UED",
@@ -2091,6 +2104,7 @@
     },
     {
       "id": "industrial_experiment_ltb",
+      "circuit": 13,
       "role": "I32",
       "requirements": [
         "RN-LTA",
@@ -2372,6 +2386,7 @@
     },
     {
       "id": "industrial_experiment_wpf",
+      "circuit": 17,
       "role": "I32",
       "requirements": [
         "RN-WMS",
@@ -2451,6 +2466,7 @@
     },
     {
       "id": "industrial_experiment_ure",
+      "circuit": 15,
       "role": "I32",
       "requirements": [
         "RN-LRE",
@@ -2492,6 +2508,7 @@
     {
       "id": "industrial_experiment_hcco",
       "role": "I43",
+      "circuit": 1,
       "requirements": [
         "RN-CEE"
       ],
@@ -2529,6 +2546,7 @@
     {
       "id": "industrial_experiment_aim",
       "role": "I43",
+      "circuit": 13,
       "requirements": [
         "RN-CEE",
         "RN-RCA",
@@ -2569,6 +2587,7 @@
     {
       "id": "industrial_experiment_sem",
       "role": "I43",
+      "circuit": 14,
       "requirements": [
         "RN-CEE",
         "RN-TCA"
@@ -2607,6 +2626,7 @@
     {
       "id": "industrial_experiment_iff",
       "role": "I43",
+      "circuit": 15,
       "requirements": [
         "RN-CEE",
         "RN-WCA",
@@ -2647,6 +2667,7 @@
     {
       "id": "industrial_experiment_ccf",
       "role": "I43",
+      "circuit": 16,
       "requirements": [
         "RN-CEE",
         "RN-ICA"
@@ -2685,6 +2706,7 @@
     {
       "id": "industrial_experiment_iar",
       "role": "I43",
+      "circuit": 5,
       "requirements": [
         "RN-CEE",
         "RN-IAA",
@@ -2725,6 +2747,7 @@
     {
       "id": "industrial_experiment_mra",
       "role": "I43",
+      "circuit": 17,
       "requirements": [
         "RN-CEE",
         "RN-SFR",
@@ -2765,6 +2788,7 @@
     {
       "id": "industrial_experiment_sff",
       "role": "I43",
+      "circuit": 18,
       "requirements": [
         "RN-CEE",
         "RN-FCA",
@@ -2804,6 +2828,7 @@
     {
       "id": "industrial_experiment_gsf",
       "role": "I43",
+      "circuit": 6,
       "requirements": [
         "RN-CEE",
         "RN-GCA",
@@ -2844,6 +2869,7 @@
     {
       "id": "industrial_experiment_ecb",
       "role": "I43",
+      "circuit": 19,
       "requirements": [
         "RN-CEE",
         "RN-BCA",
@@ -2884,6 +2910,7 @@
     {
       "id": "industrial_experiment_cle",
       "role": "I43",
+      "circuit": 2,
       "requirements": [
         "RN-WME",
         "RN-CEE",
@@ -2964,6 +2991,7 @@
     {
       "id": "industrial_experiment_ckv",
       "role": "I43",
+      "circuit": 7,
       "requirements": [
         "RN-CLE",
         "RN-IAR",
@@ -3004,6 +3032,7 @@
     {
       "id": "industrial_experiment_dio",
       "role": "I43",
+      "circuit": 20,
       "requirements": [
         "RN-CLE",
         "RN-AIM",
@@ -3044,6 +3073,7 @@
     {
       "id": "industrial_experiment_asr",
       "role": "I43",
+      "circuit": 21,
       "requirements": [
         "RN-CLE",
         "RN-ECA",
@@ -3085,6 +3115,7 @@
     {
       "id": "industrial_experiment_wce",
       "role": "I43",
+      "circuit": 8,
       "requirements": [
         "RN-CLE",
         "RN-SWR",
@@ -3127,6 +3158,7 @@
     {
       "id": "industrial_experiment_cav",
       "role": "I43",
+      "circuit": 3,
       "requirements": [
         "RN-CKV",
         "RN-DIO",
@@ -3168,6 +3200,7 @@
     {
       "id": "industrial_experiment_taa",
       "role": "I43",
+      "circuit": 4,
       "requirements": [
         "RN-CAV",
         "RN-HCCO",
@@ -4280,6 +4313,7 @@
     },
     {
       "id": "industrial_gas_purification",
+      "circuit": 4,
       "role": "I05",
       "requirements": [
         "RN-GPR"
@@ -4327,6 +4361,7 @@
     },
     {
       "id": "industrial_vessel_shell",
+      "circuit": 5,
       "role": "I16",
       "requirements": [
         "RN-SPM",
@@ -5236,6 +5271,7 @@
     },
     {
       "id": "industrial_ship_components",
+      "circuit": 4,
       "role": "I16",
       "requirements": [
         "RN-HCC"
@@ -5603,6 +5639,7 @@
     },
     {
       "id": "industrial_gas_collection",
+      "circuit": 1,
       "role": "I01-3",
       "requirements": [
         "RN-GSC"
@@ -5711,6 +5748,7 @@
     },
     {
       "id": "industrial_fresh_protective_gas",
+      "circuit": 3,
       "role": "I05",
       "requirements": [
         "RN-PCE"
@@ -5755,6 +5793,7 @@
     },
     {
       "id": "industrial_beacon_calibration",
+      "circuit": 1,
       "role": "I44",
       "requirements": [
         "RN-CJK"
@@ -5788,6 +5827,7 @@
     },
     {
       "id": "industrial_quantum_observation",
+      "circuit": 2,
       "role": "I24",
       "requirements": [
         "RN-QOM"
@@ -5904,6 +5944,7 @@
     },
     {
       "id": "industrial_imaginary_observation",
+      "circuit": 1,
       "role": "I34",
       "requirements": [
         "RN-IOP"
@@ -6480,6 +6521,7 @@
     },
     {
       "id": "industrial_ship_blueprint_analysis",
+      "circuit": 18,
       "role": "I32",
       "requirements": [
         "RN-LTA",
@@ -6966,6 +7008,7 @@
     },
     {
       "id": "industrial_energy_collection",
+      "circuit": 1,
       "role": "I01-4",
       "requirements": [
         "RN-ESC"
@@ -7019,6 +7062,7 @@
     },
     {
       "id": "industrial_phase_transition_generation",
+      "circuit": 1,
       "role": "I23",
       "requirements": [
         "RN-PCE"
@@ -8185,6 +8229,7 @@
     },
     {
       "id": "industrial_spent_rod_casing_opening",
+      "circuit": 5,
       "role": "I05",
       "requirements": [
         "RN-SFR"

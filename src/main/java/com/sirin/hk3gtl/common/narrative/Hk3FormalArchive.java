@@ -41,8 +41,11 @@ public final class Hk3FormalArchive {
     public static Result evaluate(Predicate<String> research, Hk3TeamContactData contacts,
             Hk3PersonalCommunicationData personal, Hk3ReviewLedger reviews,Hk3LegacyArchiveData readings, UUID actor) {
         var rows=new ArrayList<Entry>();
-        for(var plan:Hk3ResearchPlans.all().values())rows.add(record(plan.id(),Component.translatable(plan.nameKey()).getString(),
-            Group.RESEARCH,research.test(plan.id()),"本队研究账本；在对应研究所完成课题"));
+        for(var id:Hk3ResearchCatalog.bundled().mainline()) {
+            var plan=Hk3ResearchPlans.get(id);
+            rows.add(record(id,Component.translatable(plan.nameKey()).getString(),Group.RESEARCH,
+                research.test(id),"本队研究账本；在对应研究所完成课题"));
+        }
         rows.add(record("communication:first_contact","奥托首信、答复与观察附件",Group.COMMUNICATION,
             contacts.experienced(actor),"手机信件 → 奥托首信 → 个人补谈"));
         for(var topic:Hk3DiplomacyData.TOPICS)rows.add(record("communication:"+topic.id(),topic.name()+"正式交流",
@@ -64,7 +67,7 @@ public final class Hk3FormalArchive {
         return new Entry(id,label,group,completed?Hk3FinaleRequirements.State.COMPLETE:Hk3FinaleRequirements.State.MISSING,detail);
     }
     public static String summary(Result result) {
-        var text=new StringBuilder("正式文明档案 · 逐项核验\n").append(result.counts()).append("\n");
+        var text=new StringBuilder("正式文明档案 · 逐项核验（选做）\n").append(result.counts()).append("\n");
         text.append("研究进度由团队共享；交流与审查记录你亲自走过的旅程。\n");
         for(var group:Group.values()) {
             text.append('\n').append(switch(group){case RESEARCH->"全部研究";case COMMUNICATION->"正式通信";case REVIEW->"正式会面";case LEGACY->"更多经历";}).append('\n');

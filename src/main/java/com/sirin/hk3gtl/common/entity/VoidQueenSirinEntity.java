@@ -409,22 +409,22 @@ public class VoidQueenSirinEntity extends Mob {
     public static void ensurePlatformAndEntity(ServerLevel level) {
         if (level.dimension() != Hk3Dimensions.IMAGINARY) return;
 
+        ensurePlatform(level);
+        syncImaginaryEncounterState(level);
+        ensureRift(level);
+    }
+
+    public static void ensurePlatform(ServerLevel level) {
         int y = Hk3Dimensions.PLATFORM_Y;
         int half = Hk3Dimensions.PLATFORM_HALF;
-
-        BlockPos centerPos = new BlockPos(0, y, 0);
-        if (level.getBlockState(centerPos).isAir()) {
-            LOGGER.info("[HK3GTL] 虚数维度首次加载，生成 11×11 平台...");
-            var platformBlock = Blocks.BARRIER.defaultBlockState();
-            for (int x = -half; x <= half; x++) {
-                for (int z = -half; z <= half; z++) {
-                    level.setBlock(new BlockPos(x, y, z), platformBlock, 3);
-                }
+        var platformBlock = Blocks.BARRIER.defaultBlockState();
+        for (int x = -half; x <= half; x++) {
+            for (int z = -half; z <= half; z++) {
+                BlockPos pos = new BlockPos(x, y, z);
+                if (!level.getBlockState(pos).is(Blocks.BARRIER)) level.setBlock(pos, platformBlock, 3);
             }
         }
         ensureLightSources(level, y);
-        syncImaginaryEncounterState(level);
-        ensureRift(level);
     }
 
     /**
@@ -451,13 +451,13 @@ public class VoidQueenSirinEntity extends Mob {
         }
     }
 
-    /** 西琳已登场则移除裂隙；否则保证平台中央存在可右键裂隙。 */
+    /** 登场开始后移除裂隙。 */
     public static void ensureRift(ServerLevel level) {
         if (level.dimension() != Hk3Dimensions.IMAGINARY) {
             return;
         }
         VoidQueenSirinEntity sirin = findSirin(level);
-        if (sirin != null && sirin.introCompleted) {
+        if (sirin != null && (sirin.introPlaying || sirin.introCompleted)) {
             removeAllRifts(level);
             return;
         }

@@ -1146,6 +1146,28 @@
       "eut": "2061584302080"
     },
     {
+      "id": "RN-SIR",
+      "title": "奇点物质复制",
+      "english": "Singularity Matter Replication",
+      "evidence": "在二阶研究所用一块 QCV 机械方块完成奇点约束验证，实验结束后可领回机壳。",
+      "result": "解锁增强版无限奇点压缩器的七种 HK3GTL 无限元件配方。本课题属于联动支线。",
+      "points": 760,
+      "ticks": 840,
+      "materials": [
+        {
+          "tag": "forge:circuits/qsv",
+          "count": 4,
+          "sensitivity": 0.35
+        },
+        {
+          "tag": "forge:plates/tungsten_steel",
+          "count": 64,
+          "sensitivity": 1
+        }
+      ],
+      "eut": "2061584302080"
+    },
+    {
       "id": "RN-ERM",
       "title": "受控演算优化",
       "english": "Erosion Research Method",
@@ -2162,7 +2184,7 @@
       "title": "凌霄树海朝觐圣座",
       "english": "Tree Audience Architecture",
       "evidence": "前14座奇观工程证明与仿制休伯利安运行记录；■■■·凌霄·树海朝觐圣座自己的证明不在前置中。",
-      "result": "解锁■■■·凌霄·树海朝觐圣座建造和资格汇总；满卷轴、二审等终审条件按各自系统判定。",
+      "result": "解锁■■■·凌霄·树海朝觐圣座建造和资格汇总。终审条件以主控制器的检查结果为准。",
       "points": 9690,
       "ticks": 5100,
       "materials": [

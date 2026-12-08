@@ -4,6 +4,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.NyliumBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Set;
@@ -16,7 +17,13 @@ public final class Hk3StructureBlocks {
     private Hk3StructureBlocks() {}
 
     public static boolean matches(BlockState actual, BlockState expected) {
-        return actual == expected || expected.is(Blocks.COPPER_BLOCK) && isFullCopper(actual);
+        return actual == expected || expected.is(Blocks.COPPER_BLOCK) && isFullCopper(actual)
+                || expected.is(Blocks.GRASS_BLOCK) && actual.is(Blocks.DIRT)
+                || expected.getBlock() instanceof NyliumBlock && actual.is(Blocks.NETHERRACK);
+    }
+
+    public static boolean isGrassSoil(BlockState state) {
+        return state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK);
     }
 
     public static boolean isFullCopper(BlockState state) {

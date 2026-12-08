@@ -1,11 +1,19 @@
 package com.sirin.hk3gtl.common.machine.energy;
 
-import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
+import com.gregtechceu.gtceu.api.capability.recipe.EURecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
+import com.gregtechceu.gtceu.api.gui.GuiTextures;
+import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
-import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup;
+import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
+import com.lowdragmc.lowdraglib.gui.widget.LabelWidget;
+import com.lowdragmc.lowdraglib.gui.widget.SwitchWidget;
+import com.lowdragmc.lowdraglib.gui.widget.Widget;
+import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
 import com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced;
+import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 import com.sirin.hk3gtl.common.machine.research.Hk3LateIndustrialMachine;
 import com.sirin.hk3gtl.common.machine.research.Hk3LiquidProcessMachine;
@@ -19,14 +27,16 @@ import com.hepdd.gtmthings.api.misc.WirelessEnergyManager;
 import com.hepdd.gtmthings.utils.TeamUtil;
 import com.mojang.datafixers.util.Pair;
 import com.sirin.hk3gtl.common.capability.Hk3EnergyTick;
-import net.minecraft.nbt.CompoundTag;
+import com.sirin.hk3gtl.common.capability.Hk3GridEnergyPayment;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
+import org.gtlcore.gtlcore.config.ConfigHolder;
 
 import java.util.List;
 import java.util.Map;
@@ -54,7 +64,10 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
     @Persisted @DescSynced private boolean highGradeFuel;
     @Persisted @DescSynced private String loadedFuel = "";
     @Persisted @DescSynced private CompoundTag generationTotals = new CompoundTag();
+    @Persisted @DescSynced private boolean useCoreDuration;
+    @Persisted @DescSynced private boolean coreMelted;
     private boolean reconcileGeneration;
+    private long lastThermalTick;
 
     public Hk3ReactorMachine(IMachineBlockEntity holder, String role) { super(holder, role); }
     @Override public ManagedFieldHolder getFieldHolder() { return FIELDS; }
@@ -67,34 +80,51 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
         super.onLoad();
         if (!isRemote()) {
             reconcileGeneration = true;
+            lastThermalTick = getOffsetTimer() - 1;
             subscribeServerTick(this::thermalTick);
         }
     }
 
-    public boolean stageEnergyOutput(UUID owner, BigInteger amount, Hk3EnergyTick tick) {
-        UUID account = TeamUtil.getTeamUUID(owner);
-        String key = account.toString();
-        var ledger = (Hk3ReactorGridLedger) WirelessEnergySavaedData.INSTANCE;
+    private void stageEnergyOutput(GTRecipe recipe, int progress, int duration, Hk3EnergyTick tick) {
+        UUID owner = getOwnerUUID();
+        int nominal = operation(recipe).plan().ticks();
+        var euOutput = recipe.getTickOutputContents(EURecipeCapability.CAP).get(0);
+        BigInteger amount = BigInteger.valueOf(EURecipeCapability.CAP.of(euOutput.content));
         tick.onCommit(() -> {
+            thermalTick();
+            if (loadedFuel.isEmpty()) return;
+            long now = getOffsetTimer();
+            long coolingPeriod = 20L * duration;
+            long nominalProgress = (long) nominal * progress;
+            long coolingCycles = nominal > duration
+                    ? (nominalProgress + nominal) / coolingPeriod - nominalProgress / coolingPeriod
+                    : now % 20 == 0 ? 1 : 0;
+            if (!applyHeat(now, baseHeatPerTick() * nominal / duration, coolingCycles)) return;
+
+            BigInteger eu = nominal == duration ? amount
+                    : tickShare(amount.multiply(BigInteger.valueOf(nominal)), progress, duration);
+            UUID account = TeamUtil.getTeamUUID(owner);
+            String key = account.toString();
             BigInteger generated = generationTotals.contains(key)
                     ? new BigInteger(generationTotals.getString(key)) : BigInteger.ZERO;
-            BigInteger next = generated.add(amount);
+            BigInteger next = generated.add(eu);
             generationTotals.putString(key, next.toString());
-            markDirty();
+            var ledger = (Hk3ReactorGridLedger) WirelessEnergySavaedData.INSTANCE;
             ledger.hk3gtl$creditReactor(getProbabilityIdentity(), account, next);
-            WirelessEnergyManager.MachineData.put(Pair.of(owner, this), amount.longValueExact());
+            WirelessEnergyManager.MachineData.put(Pair.of(owner, this), Hk3GridEnergyPayment.visibleBalance(eu));
+            BigInteger honkai = recipe.data.contains(Hk3LiquidProcessMachine.CREDIT, Tag.TAG_STRING)
+                    ? new BigInteger(recipe.data.getString(Hk3LiquidProcessMachine.CREDIT))
+                    : BigInteger.valueOf(recipe.data.getLong(Hk3LiquidProcessMachine.CREDIT));
+            HonkaiWirelessNetwork.insert(owner, tickShare(honkai, progress, duration), false);
+            markDirty();
         });
-        var logic = getRecipeLogic();
-        var recipe = logic.getLastRecipe();
-        BigInteger total = recipe.data.contains(Hk3LiquidProcessMachine.CREDIT, net.minecraft.nbt.Tag.TAG_STRING)
-                ? new BigInteger(recipe.data.getString(Hk3LiquidProcessMachine.CREDIT))
-                : BigInteger.valueOf(recipe.data.getLong(Hk3LiquidProcessMachine.CREDIT));
-        BigInteger progress = BigInteger.valueOf(logic.getProgress());
-        BigInteger duration = BigInteger.valueOf(logic.getDuration());
-        BigInteger honkai = total.multiply(progress.add(BigInteger.ONE)).divide(duration)
-                .subtract(total.multiply(progress).divide(duration));
-        tick.onCommit(() -> HonkaiWirelessNetwork.insert(owner, honkai, false));
-        return true;
+    }
+
+    private static BigInteger tickShare(BigInteger total, int progress, int duration) {
+        if (duration == 1) return total;
+        BigInteger ticks = BigInteger.valueOf(duration);
+        return total.multiply(BigInteger.valueOf(progress + 1)).divide(ticks)
+                .subtract(total.multiply(BigInteger.valueOf(progress)).divide(ticks));
     }
 
     private void reconcileGeneration() {
@@ -105,17 +135,20 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
     }
 
     @Override public boolean beforeWorking(GTRecipe recipe) {
-        return loadedFuel.isEmpty() && heat < operation(recipe).heatLimit() / 10.0 && super.beforeWorking(recipe);
+        return !coreMelted && loadedFuel.isEmpty() && heat < operation(recipe).heatLimit() / 10.0
+                && super.beforeWorking(recipe);
     }
 
     private Hk3FuelBundlePlans.Operation operation(GTRecipe recipe) {
         String id = recipe.data.getString(Hk3ResearchRecipeRuntime.PLAN);
-        if (id.isEmpty()) id = recipe.data.getList(Hk3ResearchRecipeRuntime.MERGED, 10)
+        if (id.isEmpty()) id = recipe.data.getList(Hk3ResearchRecipeRuntime.MERGED, Tag.TAG_COMPOUND)
                 .getCompound(0).getString(Hk3ResearchRecipeRuntime.PLAN);
         return Hk3FuelBundlePlans.get(id);
     }
 
     private void loadFuel(GTRecipe recipe) {
+        thermalTick();
+        lastThermalTick = getOffsetTimer();
         var operation = operation(recipe);
         loadedFuel = operation.plan().inputs().get(0).id();
         fuelMultiplier = operation.bundleSize();
@@ -145,14 +178,30 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
                 if (recipe != null) setupRecipe(recipe);
                 recipeDirty = pendingLookup();
             }
+            @Override public void setupRecipe(GTRecipe recipe) {
+                int nominal = operation(recipe).plan().ticks();
+                var batch = recipe.copy();
+                // Core 在序列化时跳过发电配方，运行工时由本批次单独保存。
+                batch.duration = useCoreDuration ? (int) Math.max(1,
+                        Math.abs(nominal * ConfigHolder.INSTANCE.content.durationMultiplier)) : nominal;
+                super.setupRecipe(batch);
+            }
+            @Override protected boolean handleTickRecipeIO(GTRecipe recipe, IO io) {
+                if (io != IO.OUT) return super.handleTickRecipeIO(recipe, io);
+                if (!allowed(recipe)) return false;
+                stageEnergyOutput(recipe, progress, duration, getEnergyTick());
+                return true;
+            }
             @Override protected boolean handleRecipeIO(GTRecipe recipe, IO io) {
                 boolean committed = super.handleRecipeIO(recipe, io);
                 if (committed && io == IO.IN) loadFuel(recipe);
                 return committed;
             }
             @Override public void resetRecipeLogic() {
-                if (loadedFuel.isEmpty()) super.resetRecipeLogic();
-                else {
+                if (loadedFuel.isEmpty()) {
+                    super.resetRecipeLogic();
+                    if (coreMelted) super.setWorkingEnabled(false);
+                } else {
                     setWaiting(Component.literal("堆芯已装料，结构恢复后继续燃烧"));
                     updateTickSubscription();
                 }
@@ -160,6 +209,14 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
             @Override public void interruptRecipe() {
                 if (loadedFuel.isEmpty()) super.interruptRecipe();
                 else setWaiting(Component.literal("堆芯保持装料状态，等待工况恢复"));
+            }
+            @Override public void setWorkingEnabled(boolean enabled) {
+                if (enabled && coreMelted) {
+                    if (heat >= heatLimit / 10.0) return;
+                    coreMelted = false;
+                    Hk3ReactorMachine.this.markDirty();
+                }
+                super.setWorkingEnabled(enabled);
             }
         };
     }
@@ -170,44 +227,81 @@ public final class Hk3ReactorMachine extends Hk3LateIndustrialMachine {
         markDirty();
     }
 
+    private double baseHeatPerTick() {
+        return fuelHeatPerTick * fuelMultiplier * rodsPerBatch * activityMultiplier;
+    }
+
     private void thermalTick() {
-        boolean dirty = false;
         if (reconcileGeneration) {
             reconcileGeneration();
             reconcileGeneration = false;
-            dirty = true;
         }
+        // 已成功工作的 tick 当场产热，其余 tick 在下一刻补算。
+        long previousTick = getOffsetTimer() - 1;
+        if (lastThermalTick < previousTick) {
+            double passiveCooling = coreMelted ? Math.max(2, heatLimit / 1200.0) : 2;
+            applyHeat(previousTick, loadedFuel.isEmpty() ? -passiveCooling : baseHeatPerTick(),
+                    previousTick % 20 == 0 ? 1 : 0);
+        }
+    }
+
+    private boolean applyHeat(long now, double change, long coolingCycles) {
+        lastThermalTick = now;
         double previous = heat;
-        heat = Math.max(0, heat + (loadedFuel.isEmpty() ? -2
-                : fuelHeatPerTick * fuelMultiplier * rodsPerBatch * activityMultiplier));
-        if (isFormed() && getOffsetTimer() % 20 == 0 && heat > 0)
-            heat -= Hk3ReactorCooling.cool(this, highGradeFuel, heat, rodsPerBatch, activityMultiplier);
-        if (heat >= heatLimit) meltDown();
-        if (dirty || heat != previous) markDirty();
+        heat = Math.max(0, heat + change);
+        if (isFormed() && coolingCycles > 0 && heat > 0)
+            heat -= Hk3ReactorCooling.cool(this, highGradeFuel, heat, rodsPerBatch, activityMultiplier, coolingCycles);
+        if (!loadedFuel.isEmpty() && heat >= heatLimit) {
+            meltDown();
+            return false;
+        }
+        if (heat != previous) markDirty();
+        return true;
     }
 
     private void meltDown() {
-        String damaged = loadedFuel.startsWith("hk3gtl:honkai_fuel_rod")
-                ? loadedFuel.replace("hk3gtl:honkai_fuel_rod", "hk3gtl:broken_honkai_fuel_rod")
-                : loadedFuel.startsWith("hk3gtl:dense_honkai_fuel_rod")
-                ? loadedFuel.replace("hk3gtl:dense_honkai_fuel_rod", "hk3gtl:broken_dense_honkai_fuel_rod")
-                : "hk3gtl:broken_" + loadedFuel.substring("hk3gtl:".length());
+        var damaged = new ResourceLocation("hk3gtl", "broken_" + loadedFuel.substring("hk3gtl:".length()));
         loadedFuel = "";
-        getRecipeLogic().interruptRecipe();
-        heat = 0;
-        getLevel().explode(null, getPos().getX() + 0.5, getPos().getY() + 0.5, getPos().getZ() + 0.5,
-                4.0F, Level.ExplosionInteraction.BLOCK);
-        getLevel().setBlockAndUpdate(getPos(), Blocks.MAGMA_BLOCK.defaultBlockState());
+        coreMelted = true;
+        heat = heatLimit;
+        var logic = getRecipeLogic();
+        logic.interruptRecipe();
+        logic.resetRecipeLogic();
         Containers.dropItemStack(getLevel(), getPos().getX(), getPos().getY() + 1, getPos().getZ(),
-                new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation(damaged)), rodsPerBatch));
+                new ItemStack(BuiltInRegistries.ITEM.get(damaged), rodsPerBatch));
+        markDirty();
+    }
+
+    @Override public Widget createUIWidget() {
+        var display = super.createUIWidget();
+        int bottom = display.getSizeHeight();
+        var panel = new WidgetGroup(0, 0, display.getSizeWidth(), bottom + 32);
+        panel.setBackground(GuiTextures.BACKGROUND_INVERSE);
+        panel.addWidget(display);
+        var toggle = new SwitchWidget(5, bottom, 16, 16, (click, value) -> {
+            if (!click.isRemote) {
+                useCoreDuration = value;
+                markDirty();
+            }
+        }).setTexture(new GuiTextureGroup(GuiTextures.BUTTON, new TextTexture("×")),
+                new GuiTextureGroup(GuiTextures.BUTTON, new TextTexture("✓"))).setSupplier(() -> useCoreDuration);
+        var detail = Component.translatable("hk3gtl.machine.reactor.core_duration_detail");
+        toggle.setHoverTooltips(detail);
+        panel.addWidget(toggle);
+        panel.addWidget(new LabelWidget(26, bottom + 4, "hk3gtl.machine.reactor.core_duration"));
+        var warning = new LabelWidget(5, bottom + 20, "hk3gtl.machine.reactor.heat_warning").setTextColor(0xFFFFAA00);
+        warning.setHoverTooltips(detail);
+        panel.addWidget(warning);
+        return panel;
     }
 
     @Override public void addDisplayText(List<Component> lines) {
         super.addDisplayText(lines);
+        if (coreMelted) lines.add(0, Component.translatable("hk3gtl.machine.reactor.melted").withStyle(ChatFormatting.RED));
         lines.add(Component.translatable("hk3gtl.machine.reactor.heat", heat, heatLimit));
         lines.add(Component.translatable("hk3gtl.machine.reactor.bundle", fuelMultiplier));
         lines.add(Component.translatable("hk3gtl.tooltip.reactor_fuel.heat", fuelHeatPerTick,
-                fuelHeatPerTick * fuelMultiplier * rodsPerBatch * activityMultiplier));
+                baseHeatPerTick()));
         lines.add(Component.literal("堆芯组数：" + rodsPerBatch + "，活性倍率：" + activityMultiplier));
         lines.add(Component.translatable("hk3gtl.tooltip.reactor_fuel." + (highGradeFuel ? "high" : "low")));
         for (var coolant : Hk3ReactorCooling.Coolant.values()) {
